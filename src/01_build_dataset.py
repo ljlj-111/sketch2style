@@ -348,12 +348,13 @@ def caption(img):
     out = blip.generate(**inputs, max_new_tokens=40, num_beams=3 if device == "cuda" else 1)   # CPU 에선 빔 1개로 속도 확보
     return proc.decode(out[0], skip_special_tokens=True).strip()
 
+src_of = json.load(open(f"{BASE}/data/tile_sources.json"))
 rows = []
 for split in ["train", "test"]:
     for fn in tqdm(sorted(os.listdir(f"{PROC}/{split}")), desc=f"{split} 캡션"):
         if fn.endswith(".jpg"):
             c = caption(Image.open(f"{PROC}/{split}/{fn}").convert("RGB"))
-            rows.append({"split": split, "file_name": fn, "blip": c})
+            rows.append({"split": split, "file_name": fn, "src": src_of.get(fn, ""), "blip": c})
 print(len(rows), "개 캡션 생성. 예시:", rows[:3])
 
 del blip
@@ -367,11 +368,13 @@ if device == "cuda": torch.cuda.empty_cache()
 # %%
 import pandas as pd
 CAP_CSV = f"{BASE}/data/captions.csv"
-cur_files = {(r["split"], r["file_name"]) for r in rows}
+cur_files = {(r["split"], r["file_name"], r["src"]) for r in rows}
 if os.path.exists(CAP_CSV):
     prev = pd.read_csv(CAP_CSV)
-    if set(zip(prev.split, prev.file_name)) != cur_files:
-        print("이미지 구성이 바뀌어 captions.csv 를 새로 만듭니다 (이전 파일은 captions_old.csv 로 백업).")
+    same_imgs = "src" in prev and set(zip(prev.split, prev.file_name, prev.src.fillna(""))) == cur_files
+    same_trigger = prev["text"].astype(str).str.startswith(STYLE_TRIGGER).all()
+    if not (same_imgs and same_trigger):
+        print("이미지 구성이나 트리거가 바뀌어 captions.csv 를 새로 만듭니다 (이전 파일은 captions_old.csv 로 백업).")
         os.replace(CAP_CSV, CAP_CSV.replace(".csv", "_old.csv"))
 if not os.path.exists(CAP_CSV):
     df = pd.DataFrame(rows)
