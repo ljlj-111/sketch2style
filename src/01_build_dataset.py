@@ -328,24 +328,30 @@ print("제거 통계:", dict(log))
 print({k: f"원본 {len(v)}장 → {sum(len(t) for _, t in v)}장" for k, v in splits.items()})
 
 # %% [markdown]
-# ## 3. 자동 캡션 (BLIP-large) + 트리거 단어
-# 모델 카드: https://huggingface.co/Salesforce/blip-image-captioning-large
+# ## 3. 자동 캡션 (BLIP) + 트리거 단어
+# 모델 카드: https://huggingface.co/Salesforce/blip-image-captioning-large (GPU), https://huggingface.co/Salesforce/blip-image-captioning-base (CPU)
+#
+# ⏱ 수백 장 기준 GPU 2~3분, CPU 10~20분. 이 단계부터는 위 결과가 Drive 에 저장돼 있으니, 중간에 GPU 런타임으로 바꿔도 **0번 설정 셀 2개 실행 후 여기부터** 이어서 하면 됩니다.
 
 # %%
 import torch
 from transformers import BlipProcessor, BlipForConditionalGeneration
 
 device = "cuda" if torch.cuda.is_available() else "cpu"
-proc = BlipProcessor.from_pretrained("Salesforce/blip-image-captioning-large")
+# GPU 면 large, CPU 면 약 3배 빠른 base 모델 사용 (CPU 에서 large 는 수백 장에 1~2시간 걸림)
+CAP_MODEL = "Salesforce/blip-image-captioning-large" if device == "cuda" else "Salesforce/blip-image-captioning-base"
+print("캡션 모델:", CAP_MODEL, "/", device)
+torch.set_num_threads(os.cpu_count() or 2)
+proc = BlipProcessor.from_pretrained(CAP_MODEL)
 blip = BlipForConditionalGeneration.from_pretrained(
-    "Salesforce/blip-image-captioning-large", torch_dtype=torch.float16 if device == "cuda" else torch.float32
-).to(device)
+    CAP_MODEL, torch_dtype=torch.float16 if device == "cuda" else torch.float32
+).to(device).eval()
 
 @torch.no_grad()
 def caption(img):
     # "a painting of" 로 시작하게 유도하면 그림 이미지에서 캡션이 안정적임
     inputs = proc(img, "a painting of", return_tensors="pt").to(device, blip.dtype)
-    out = blip.generate(**inputs, max_new_tokens=40, num_beams=3 if device == "cuda" else 1)   # CPU 에선 빔 1개로 속도 확보
+    out = blip.generate(**inputs, max_new_tokens=30 if device == "cpu" else 40, num_beams=3 if device == "cuda" else 1)   # CPU 에선 빔 1개로 속도 확보
     return proc.decode(out[0], skip_special_tokens=True).strip()
 
 src_of = json.load(open(f"{BASE}/data/tile_sources.json"))
