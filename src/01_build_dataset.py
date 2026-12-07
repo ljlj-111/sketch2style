@@ -52,7 +52,8 @@ print("원본 이미지 수:", len([f for f in os.listdir(RAW) if not f.startswi
 # - Commons API: https://commons.wikimedia.org/w/api.php
 
 # %%
-import requests, csv, time, re, os
+import requests, csv, time, re, os, io
+from PIL import Image
 CATEGORIES = ["Category:Minhwa", "Category:Chaekgeori", "Category:Korean tiger paintings"]
 SUBCAT_DEPTH = 1          # 하위 카테고리를 몇 단계까지 따라갈지
 MAX_IMAGES = 400
@@ -86,19 +87,56 @@ def strip_html(x): return re.sub(r"<[^>]+>", "", x or "").strip()
 titles = all_files(CATEGORIES, SUBCAT_DEPTH)
 print("후보 파일 수:", len(titles))
 
+def is_image(path_or_bytes):
+    try:
+        Image.open(io.BytesIO(path_or_bytes) if isinstance(path_or_bytes, bytes) else path_or_bytes).verify()
+        return True
+    except Exception:
+        return False
+
+def fetch_image(urls):
+    """썸네일 → 원본 순서로 시도. 429(요청 과다)/5xx 는 기다렸다 재시도, 이미지가 아닌 응답(HTML 오류 페이지)은 버림."""
+    for u in urls:
+        if not u: continue
+        for attempt in range(4):
+            try:
+                r = S.get(u, timeout=60)
+            except requests.RequestException:
+                time.sleep(3); continue
+            if r.status_code == 429 or r.status_code >= 500:
+                time.sleep(int(r.headers.get("Retry-After", 5 * (attempt + 1)))); continue
+            if r.status_code == 200 and r.headers.get("content-type", "").startswith("image/") and is_image(r.content):
+                return r.content
+            break
+    return None
+
+# 이전 실행에서 잘못 저장된 파일(오류 페이지)을 정리하고 sources.csv 에서도 제거
 SRC_CSV = f"{BASE}/data/sources.csv"
-done = set()
+HEADER = ["file_name", "source_url", "license", "artist", "category"]
+good_rows, removed = [], 0
 if os.path.exists(SRC_CSV):
-    done = {r["file_name"] for r in csv.DictReader(open(SRC_CSV, encoding="utf-8"))}
+    for r in csv.DictReader(open(SRC_CSV, encoding="utf-8")):
+        p = f"{RAW}/{r['file_name']}"
+        if os.path.exists(p) and is_image(p):
+            good_rows.append(r)
+        else:
+            removed += 1
+            if os.path.exists(p): os.remove(p)
+for fn in os.listdir(RAW):                       # csv 에 없는 깨진 파일도 정리
+    if fn.startswith("commons_") and not is_image(f"{RAW}/{fn}"):
+        os.remove(f"{RAW}/{fn}"); removed += 1
+with open(SRC_CSV, "w", newline="", encoding="utf-8") as f:
+    w0 = csv.DictWriter(f, fieldnames=HEADER); w0.writeheader(); w0.writerows(good_rows)
+print(f"기존 정상 파일 {len(good_rows)}장 유지, 깨진 파일 {removed}개 정리")
+done = {r["file_name"] for r in good_rows}
 fout = open(SRC_CSV, "a", newline="", encoding="utf-8"); w = csv.writer(fout)
-if not done: w.writerow(["file_name", "source_url", "license", "artist", "category"])
 
 tlist, n_ok, skipped = sorted(titles), len(done), {"license": 0, "format": 0, "error": 0}
 for i in range(0, len(tlist), 50):
     if n_ok >= MAX_IMAGES: break
     batch = tlist[i:i + 50]
     r = S.get(API, params={"action": "query", "titles": "|".join(batch), "prop": "imageinfo",
-                           "iiprop": "url|extmetadata|mime", "iiurlwidth": 1024, "format": "json"}, timeout=60).json()
+                           "iiprop": "url|extmetadata|mime", "iiurlwidth": 1280, "format": "json"}, timeout=60).json()
     for page in r.get("query", {}).get("pages", {}).values():
         if n_ok >= MAX_IMAGES: break
         info = (page.get("imageinfo") or [{}])[0]
@@ -108,17 +146,19 @@ for i in range(0, len(tlist), 50):
         if not OK_LICENSE.search(lic): skipped["license"] += 1; continue
         fn = f"commons_{page['pageid']}.jpg"
         if fn in done: continue
-        try:
-            img = S.get(info.get("thumburl") or info["url"], timeout=60).content
-            open(f"{RAW}/{fn}", "wb").write(img)
-        except Exception as e:
+        img = fetch_image([info.get("thumburl"), info.get("url")])
+        if img is None:
             skipped["error"] += 1; continue
+        open(f"{RAW}/{fn}", "wb").write(img)
+        time.sleep(0.5)                 # 연속 요청으로 429 가 나지 않도록 간격 두기
         w.writerow([fn, info.get("descriptionurl", ""), lic, strip_html(meta.get("Artist", {}).get("value", ""))[:100],
                     titles[page["title"]]])
         done.add(fn); n_ok += 1
     time.sleep(1)                       # API 예의상 대기
 fout.close()
 print(f"수집 완료: {n_ok}장, 제외 {skipped}")
+if skipped["error"] > 20:
+    print("⚠️ 다운로드 실패가 많습니다. 잠시(10~30분) 뒤 이 셀만 다시 실행하면 받은 파일은 건너뛰고 나머지만 받습니다.")
 print("raw 폴더 파일 수:", len(os.listdir(RAW)))
 
 # %% [markdown]
@@ -154,7 +194,7 @@ for fn in sorted(os.listdir(RAW)):
     try:
         img = load_rgb(os.path.join(RAW, fn))
     except Exception as e:
-        log["unreadable"] += 1; print("읽기 실패:", fn, e); continue
+        log["unreadable"] += 1; continue
     if min(img.size) < MIN_SIDE:
         log["too_small"] += 1; continue
     h = imagehash.phash(img)
