@@ -25,6 +25,15 @@
 | `04_pix2pix_baseline_and_eval.ipynb` | pix2pix 학습, 모든 방법 테스트셋 생성, KID/FID/CLIP/Edge-IoU, 비교 그림 | 40~60분 |
 | `05_publish_to_hub.ipynb` | 데이터셋·LoRA 를 HuggingFace 에 올리고 데이터셋/모델 카드 자동 작성, 제출 링크 출력 | 5분 |
 
+### Kaggle 에서 실행하기 (Colab 무료 GPU 가 안 잡힐 때)
+| 노트북 | 하는 일 |
+|---|---|
+| `kaggle_train_all.ipynb` | 01 → 02 → 04 → 05 를 한 세션에서 실행 (데이터 수집부터 HF 업로드까지, 약 3~3.5시간). **Save & Run All (Commit)** 으로 돌리면 브라우저를 닫아도 끝까지 실행 |
+| `kaggle_demo.ipynb` | HF 에 올라간 LoRA·테스트 스케치를 받아 Gradio 데모 실행 (녹화용) |
+
+준비: Kaggle 전화번호 인증 → New Notebook → File → Import Notebook → Link 에 `https://raw.githubusercontent.com/ljlj-111/sketch2style/main/kaggle_train_all.ipynb` → Session options 에서 GPU T4 x2·Internet On → Add-ons → Secrets 에 `HF_TOKEN`. 자세한 순서는 노트북 맨 위에 있습니다.
+Kaggle 노트북은 `python3 tools/make_kaggle.py && python3 tools/py2nb.py . src/kaggle_*.py` 로 Colab 소스에서 자동 생성됩니다.
+
 모든 데이터와 결과는 Google Drive의 `MyDrive/sketch2style/` 에 저장되어 런타임이 끊겨도 남습니다.
 
 ```

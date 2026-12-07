@@ -23,8 +23,12 @@ HF_USER = api.whoami()["name"]
 
 STYLE_TRIGGER = "joseon painting style"
 DATASET_REPO = f"{HF_USER}/sketch2style-joseon"          # 데이터셋 경로 (발표자료에 기재)
-LORA_DIR = sorted(glob.glob(f"{BASE}/outputs/lora_*"), key=os.path.getmtime)[-1]
-MODEL_REPO = f"{HF_USER}/sd15-{os.path.basename(LORA_DIR).replace('_', '-')}-joseon"
+_loras = sorted(glob.glob(f"{BASE}/outputs/lora_*/pytorch_lora_weights.safetensors"), key=os.path.getmtime)
+LORA_DIR = os.path.dirname(_loras[-1]) if _loras else None      # 아직 학습 전이면 데이터셋만 올림
+LORA_NAME = os.path.basename(LORA_DIR) if LORA_DIR else "lora-r16"
+MODEL_REPO = f"{HF_USER}/sd15-{LORA_NAME.replace('_', '-')}-joseon"
+if LORA_DIR is None:
+    print("학습된 LoRA 가 아직 없어 데이터셋만 업로드합니다 (02 학습 후 다시 실행하면 모델도 올라감).")
 GITHUB_URL = "https://github.com/ljlj-111/sketch2style"    # 깃허브에 올린 뒤 수정
 PRIVATE = False      # 채점자가 볼 수 있어야 하므로 공개(False) 권장
 print(DATASET_REPO, MODEL_REPO, LORA_DIR)
@@ -121,16 +125,16 @@ print("데이터셋:", f"https://huggingface.co/datasets/{DATASET_REPO}")
 # ## 3. LoRA 모델 업로드 + 모델 카드
 
 # %%
-api.create_repo(MODEL_REPO, private=PRIVATE, exist_ok=True)
-api.upload_file(path_or_fileobj=f"{LORA_DIR}/pytorch_lora_weights.safetensors",
-                path_in_repo="pytorch_lora_weights.safetensors", repo_id=MODEL_REPO)
-figs = [f for f in glob.glob(f"{BASE}/outputs/figures/*.png")]
-for f in figs:
-    api.upload_file(path_or_fileobj=f, path_in_repo=f"figures/{os.path.basename(f)}", repo_id=MODEL_REPO)
 metrics = f"{BASE}/outputs/eval/metrics.csv"
 metrics_md = pd.read_csv(metrics).to_markdown(index=False) if os.path.exists(metrics) else "(04 노트북 실행 후 채워짐)"
-if os.path.exists(metrics):
-    api.upload_file(path_or_fileobj=metrics, path_in_repo="metrics.csv", repo_id=MODEL_REPO)
+if LORA_DIR:
+    api.create_repo(MODEL_REPO, private=PRIVATE, exist_ok=True)
+    api.upload_file(path_or_fileobj=f"{LORA_DIR}/pytorch_lora_weights.safetensors",
+                    path_in_repo="pytorch_lora_weights.safetensors", repo_id=MODEL_REPO)
+    for f in glob.glob(f"{BASE}/outputs/figures/*.png"):
+        api.upload_file(path_or_fileobj=f, path_in_repo=f"figures/{os.path.basename(f)}", repo_id=MODEL_REPO)
+    if os.path.exists(metrics):
+        api.upload_file(path_or_fileobj=metrics, path_in_repo="metrics.csv", repo_id=MODEL_REPO)
 
 mcard = f"""---
 base_model: stable-diffusion-v1-5/stable-diffusion-v1-5
@@ -153,7 +157,7 @@ instance_prompt: {STYLE_TRIGGER}
 
 - 학습 데이터: [{DATASET_REPO}](https://huggingface.co/datasets/{DATASET_REPO})
 - 학습 스크립트: [diffusers train_text_to_image_lora.py](https://github.com/huggingface/diffusers/tree/main/examples/text_to_image)
-- 설정: `{os.path.basename(LORA_DIR)}`, lr 1e-4 cosine, 512px, fp16, 유효 배치 4, Colab T4
+- 설정: `{LORA_NAME}`, lr 1e-4 cosine, 512px, fp16, 유효 배치 4, Colab T4
 - 코드: {GITHUB_URL}
 
 ## 사용법
@@ -172,8 +176,9 @@ image = pipe("{STYLE_TRIGGER}, a tiger under a pine tree", image=sketch).images[
 
 KID 는 ×1000, 테스트 표본이 적어 FID 는 참고용입니다.
 """
-api.upload_file(path_or_fileobj=mcard.encode(), path_in_repo="README.md", repo_id=MODEL_REPO)
-print("모델:", f"https://huggingface.co/{MODEL_REPO}")
+if LORA_DIR:
+    api.upload_file(path_or_fileobj=mcard.encode(), path_in_repo="README.md", repo_id=MODEL_REPO)
+    print("모델:", f"https://huggingface.co/{MODEL_REPO}")
 
 # %% [markdown]
 # ## 4. 발표자료에 넣을 링크
