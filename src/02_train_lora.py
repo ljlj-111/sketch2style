@@ -38,7 +38,11 @@ BASE = "/content/drive/MyDrive/sketch2style"
 MODEL = "stable-diffusion-v1-5/stable-diffusion-v1-5"
 STYLE_TRIGGER = "minhwa style"
 RANK = 16
-STEPS = 3000
+import os
+N_TRAIN = len([f for f in os.listdir(f"{BASE}/data/processed/train") if f.endswith(".jpg")])
+# 데이터 수에 맞춰 step 자동 설정: 이미지당 약 10 step (최소 1000, 최대 3000) → 너무 적은 데이터에서 과적합 방지
+STEPS = min(3000, max(1000, (N_TRAIN * 10) // 100 * 100))
+print(f"train {N_TRAIN}장 → STEPS {STEPS}")
 LR = 1e-4
 BATCH = 1
 GRAD_ACC = 4                 # 유효 배치 4

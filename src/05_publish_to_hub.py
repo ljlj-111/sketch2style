@@ -96,7 +96,7 @@ size_categories:
 | `text` | BLIP-large 자동 캡션 + 수동 수정, 앞에 트리거 `{STYLE_TRIGGER}` |
 
 ## 구축 과정
-1. Wikimedia Commons 카테고리에서 퍼블릭 도메인 / CC0 / CC BY(-SA) 이미지만 API 로 수집, 파일별 출처·작가·라이선스를 `sources.csv` 에 기록
+1. Wikimedia Commons 민화 카테고리(퍼블릭 도메인 / CC0 / CC BY(-SA))와 클리블랜드 미술관·메트로폴리탄 미술관 Open Access(CC0) 한국 회화를 API 로 수집, 파일별 출처·작가·라이선스를 `sources.csv` 에 기록
 2. EXIF 회전 보정, 짧은 변 384px 미만 제거, perceptual hash 로 중복 제거, 512×512 중앙 크롭
 3. 9:1 train/test 분할 (seed 42)
 4. [BLIP-large](https://huggingface.co/Salesforce/blip-image-captioning-large) 자동 캡션 → 사람이 검수·수정 (`captions.csv`)

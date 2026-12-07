@@ -10,7 +10,10 @@
 - HuggingFace Dataset: https://huggingface.co/datasets/<HF아이디>/sketch2style-minhwa
   - train / test split, 열: image, sketch, text
   - 원본 출처·라이선스: 같은 저장소의 `sources.csv`
-- 원본 수집처: Wikimedia Commons (https://commons.wikimedia.org/wiki/Category:Minhwa), 퍼블릭 도메인 / CC 라이선스만 사용
+- 원본 수집처 (퍼블릭 도메인 / CC 라이선스만 사용)
+  - Wikimedia Commons: https://commons.wikimedia.org/wiki/Category:Minhwa
+  - Cleveland Museum of Art Open Access (CC0): https://openaccess-api.clevelandart.org/
+  - The Met Open Access (CC0): https://metmuseum.github.io/
 
 ## 학습한 모델
 - HuggingFace Model (LoRA + 모델 카드 + 평가표): https://huggingface.co/<HF아이디>/sd15-lora-r16-s3000-minhwa

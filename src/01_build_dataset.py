@@ -162,6 +162,82 @@ if skipped["error"] > 20:
 print("raw 폴더 파일 수:", len(os.listdir(RAW)))
 
 # %% [markdown]
+# ### 1-2. 박물관 오픈액세스(CC0) 이미지로 보강
+# Commons 만으로는 민화 이미지가 수십 장밖에 안 모일 수 있어, CC0(퍼블릭 도메인)로 공개된 미술관 소장 **한국 회화**를 추가합니다.
+# - 클리블랜드 미술관 Open Access API: https://openaccess-api.clevelandart.org/
+# - 메트로폴리탄 미술관 Collection API: https://metmuseum.github.io/
+#
+# 이 셀은 여러 번 실행해도 이미 받은 파일은 건너뜁니다. (GPU 필요 없음, 약 5~15분)
+
+# %%
+import csv, os, time, requests
+from tqdm.auto import tqdm
+MUSEUM_MAX = 400          # 박물관에서 추가로 받을 최대 장수
+
+SRC_CSV = f"{BASE}/data/sources.csv"
+HEADER = ["file_name", "source_url", "license", "artist", "category"]
+if "S" not in globals():                      # 1번 셀을 건너뛰고 실행한 경우 대비
+    S = requests.Session(); S.headers["User-Agent"] = "sketch2style-course-project/1.0 (educational use)"
+if "fetch_image" not in globals():
+    raise RuntimeError("위의 '1. 원본 수집' 셀을 먼저 한 번 실행하세요 (다운로드 함수 정의).")
+done = set()
+if os.path.exists(SRC_CSV):
+    done = {r["file_name"] for r in csv.DictReader(open(SRC_CSV, encoding="utf-8"))}
+new_file = not os.path.exists(SRC_CSV)
+fout = open(SRC_CSV, "a", newline="", encoding="utf-8"); w = csv.writer(fout)
+if new_file: w.writerow(HEADER)
+
+def cleveland():
+    skip, total = 0, 1
+    while skip < total:
+        r = S.get("https://openaccess-api.clevelandart.org/api/artworks/",
+                  params={"q": "korea", "type": "Painting", "cc0": "", "has_image": 1, "limit": 100, "skip": skip},
+                  timeout=60).json()
+        total = r.get("info", {}).get("total", 0)
+        for a in r.get("data", []):
+            culture = " ".join(a.get("culture") or [])
+            url = ((a.get("images") or {}).get("web") or {}).get("url")
+            if "Korea" in culture and url and a.get("share_license_status", "CC0") == "CC0":
+                artist = ", ".join(c.get("description", "") for c in (a.get("creators") or []))
+                yield f"cma_{a['id']}.jpg", url, a.get("url", ""), artist, "Cleveland Museum of Art"
+        skip += 100
+
+MET = "https://collectionapi.metmuseum.org/public/collection/v1"
+def met():
+    ids = S.get(f"{MET}/search", params={"q": "Korea", "hasImages": "true", "departmentId": 6}, timeout=60).json().get("objectIDs") or []
+    for oid in tqdm(ids, desc="Met 작품 확인"):
+        try:
+            o = S.get(f"{MET}/objects/{oid}", timeout=30).json()
+        except Exception:
+            continue
+        time.sleep(0.02)
+        if not o.get("isPublicDomain"): continue
+        if "Korea" not in (o.get("culture", "") + o.get("country", "")): continue
+        if "Painting" not in o.get("classification", ""): continue
+        url = o.get("primaryImageSmall") or o.get("primaryImage")
+        if url:
+            yield f"met_{oid}.jpg", url, o.get("objectURL", ""), o.get("artistDisplayName", ""), "The Met"
+
+added = {"Cleveland": 0, "Met": 0}; fail = 0
+for name, gen in [("Cleveland", cleveland), ("Met", met)]:
+    try:
+        for fn, url, page, artist, src in gen():
+            if sum(added.values()) >= MUSEUM_MAX: break
+            if fn in done: continue
+            img = fetch_image([url])
+            if img is None:
+                fail += 1; continue
+            open(f"{RAW}/{fn}", "wb").write(img)
+            w.writerow([fn, page, "CC0", artist[:100], src]); fout.flush()
+            done.add(fn); added[name] += 1
+            time.sleep(0.2)
+    except Exception as e:
+        print(f"{name} 수집 중 오류 (건너뜀):", e)
+fout.close()
+print("추가:", added, "실패:", fail)
+print("raw 폴더 총 이미지 수:", len([f for f in os.listdir(RAW) if not f.startswith('.')]))
+
+# %% [markdown]
 # ## 2. 정제: EXIF 보정 → 저해상도 제거 → 중복 제거 → 512 크롭 → train/test 분할
 
 # %%

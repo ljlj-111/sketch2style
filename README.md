@@ -29,7 +29,7 @@
 
 ```
 MyDrive/sketch2style/
-  data/raw/            ← 01 노트북이 Wikimedia Commons 에서 자동 수집 (직접 모은 그림 추가 가능)
+  data/raw/            ← 01 노트북이 Wikimedia Commons + 미술관 Open Access(CC0) 에서 자동 수집 (직접 모은 그림 추가 가능)
   data/sources.csv     ← 출처·라이선스
   data/captions.csv    ← 자동 캡션 (수정 가능)
   data/processed/{train,test}/   이미지 + metadata.jsonl
@@ -41,7 +41,7 @@ MyDrive/sketch2style/
 ### 시작하기
 1. 이 폴더(노트북 4개)를 Google Drive 에 올리고, 각 `.ipynb` 를 더블클릭 → **Google Colaboratory 로 열기**.
 2. 런타임 > 런타임 유형 변경 > **T4 GPU**.
-3. 01 → 02 → 03 → 04 → 05 순서로 실행. 01 이 Wikimedia Commons 에서 민화 이미지(퍼블릭 도메인/CC)를 자동으로 모으고 출처를 기록합니다. 150장보다 적게 모이면 `CATEGORIES` 를 늘리거나 직접 모은 그림을 `data/raw/` 에 추가하세요.
+3. 01 → 02 → 03 → 04 → 05 순서로 실행. 01 이 Wikimedia Commons 민화와 클리블랜드·메트 미술관의 CC0 한국 회화를 자동으로 모으고 출처를 기록합니다. 150장보다 적게 모이면 `CATEGORIES` 를 늘리거나 직접 모은 그림을 `data/raw/` 에 추가하세요.
 4. 다른 화풍을 쓰려면 각 노트북의 `STYLE_TRIGGER`(와 04의 `STYLE_TEXT`)만 바꾸세요.
 
 ### Ablation (기술 설명·결과 분석 점수용)
