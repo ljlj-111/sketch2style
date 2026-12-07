@@ -19,7 +19,7 @@ try:
     HF_TOKEN = UserSecretsClient().get_secret("HF_TOKEN")
 except Exception:
     raise RuntimeError("Add-ons → Secrets 에 HF_TOKEN(HuggingFace Write 토큰)을 추가하고 이 노트북에 연결(체크)하세요.")
-!pip -q install -U huggingface_hub
+!pip -q uninstall -y torchao   # Kaggle 기본 torchao 0.10 이 최신 peft 와 충돌 (LoRA 생성 시 ImportError)
 from huggingface_hub import login, HfApi
 login(token=HF_TOKEN)
 HF_USER = HfApi().whoami()["name"]

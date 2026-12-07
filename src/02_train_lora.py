@@ -30,6 +30,7 @@ assert torch.cuda.is_available(), "GPU 가 없습니다. 런타임 > 런타임 �
 !pip -q install ./diffusers
 !pip -q install -r diffusers/examples/text_to_image/requirements.txt
 !pip -q install peft bitsandbytes
+!pip -q uninstall -y torchao   # 구버전 torchao 가 깔려 있으면 peft 가 LoRA 생성·로딩 중 ImportError 를 냄 (Kaggle 에서 실제 발생)
 !accelerate config default --mixed_precision fp16
 
 # %% [markdown]
@@ -82,6 +83,10 @@ print(OUTPUT_DIR)
   --validation_prompt="{VAL_PROMPT}" --num_validation_images=4 --validation_epochs=20 \
   --report_to="tensorboard" \
   --output_dir="{OUTPUT_DIR}"
+
+# 셸 명령(!)은 실패해도 노트북이 멈추지 않으므로, 결과 파일로 성공 여부를 확인
+assert os.path.exists(f"{OUTPUT_DIR}/pytorch_lora_weights.safetensors"), "LoRA 학습이 실패했습니다. 위 출력에서 Traceback 을 찾아 확인하세요."
+print("학습 완료:", OUTPUT_DIR)
 
 # %% [markdown]
 # ## 4. 학습 곡선 (TensorBoard) — 손실 그래프를 캡처해서 발표자료에 넣으세요

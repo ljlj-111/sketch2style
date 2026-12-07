@@ -22,6 +22,7 @@ from google.colab import drive
 drive.mount('/content/drive')
 BASE = "/content/drive/MyDrive/sketch2style"
 !pip -q install diffusers transformers accelerate peft controlnet_aux "torchmetrics[image]" torch-fidelity
+!pip -q uninstall -y torchao   # 구버전 torchao 가 깔려 있으면 peft 가 LoRA 생성·로딩 중 ImportError 를 냄 (Kaggle 에서 실제 발생)
 
 # %%
 import os, glob, json, random, time

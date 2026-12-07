@@ -11,7 +11,7 @@
 from google.colab import drive, userdata
 drive.mount('/content/drive')
 BASE = "/content/drive/MyDrive/sketch2style"
-!pip -q install -U datasets huggingface_hub
+!pip -q install datasets huggingface_hub   # -U 로 강제 업그레이드하면 기존 라이브러리와 버전 충돌
 
 # %%
 import os, glob, json

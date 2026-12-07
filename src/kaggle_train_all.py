@@ -29,7 +29,7 @@ try:
     HF_TOKEN = UserSecretsClient().get_secret("HF_TOKEN")
 except Exception:
     raise RuntimeError("Add-ons → Secrets 에 HF_TOKEN(HuggingFace Write 토큰)을 추가하고 이 노트북에 연결(체크)하세요.")
-!pip -q install -U huggingface_hub
+!pip -q uninstall -y torchao   # Kaggle 기본 torchao 0.10 이 최신 peft 와 충돌 (LoRA 생성 시 ImportError)
 from huggingface_hub import login, HfApi
 login(token=HF_TOKEN)
 HF_USER = HfApi().whoami()["name"]
@@ -509,6 +509,7 @@ assert torch.cuda.is_available(), "GPU 가 없습니다. Session options 에서 
 !pip -q install ./diffusers
 !pip -q install -r diffusers/examples/text_to_image/requirements.txt
 !pip -q install peft bitsandbytes
+!pip -q uninstall -y torchao   # 구버전 torchao 가 깔려 있으면 peft 가 LoRA 생성·로딩 중 ImportError 를 냄 (Kaggle 에서 실제 발생)
 !accelerate config default --mixed_precision fp16
 
 # %% [markdown]
@@ -561,6 +562,10 @@ print(OUTPUT_DIR)
   --validation_prompt="{VAL_PROMPT}" --num_validation_images=4 --validation_epochs=20 \
   --report_to="tensorboard" \
   --output_dir="{OUTPUT_DIR}"
+
+# 셸 명령(!)은 실패해도 노트북이 멈추지 않으므로, 결과 파일로 성공 여부를 확인
+assert os.path.exists(f"{OUTPUT_DIR}/pytorch_lora_weights.safetensors"), "LoRA 학습이 실패했습니다. 위 출력에서 Traceback 을 찾아 확인하세요."
+print("학습 완료:", OUTPUT_DIR)
 
 # %% [markdown]
 # ## 4. 학습 곡선 (TensorBoard) — 손실 그래프를 캡처해서 발표자료에 넣으세요
@@ -618,6 +623,7 @@ plt.show()
 
 # %%
 !pip -q install diffusers transformers accelerate peft controlnet_aux "torchmetrics[image]" torch-fidelity
+!pip -q uninstall -y torchao   # 구버전 torchao 가 깔려 있으면 peft 가 LoRA 생성·로딩 중 ImportError 를 냄 (Kaggle 에서 실제 발생)
 
 # %%
 import os, glob, json, random, time
@@ -889,7 +895,7 @@ plt.tight_layout(); plt.savefig(f"{OUT}/figures/lora_scale_tradeoff.png", dpi=15
 # Kaggle Add-ons → Secrets 에 `HF_TOKEN` 으로 저장하고 이 노트북에 연결하세요 (맨 위 설정 셀에서 이미 로그인됨).
 
 # %%
-!pip -q install -U datasets huggingface_hub
+!pip -q install datasets huggingface_hub   # -U 로 강제 업그레이드하면 기존 라이브러리와 버전 충돌
 
 # %%
 import os, glob, json
