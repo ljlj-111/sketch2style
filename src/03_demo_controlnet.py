@@ -12,13 +12,15 @@
 from google.colab import drive
 drive.mount('/content/drive')
 BASE = "/content/drive/MyDrive/sketch2style"
-!pip -q install diffusers transformers accelerate peft controlnet_aux gradio
+!pip -q install diffusers transformers accelerate peft controlnet_aux "gradio>=4.44,<6"
 
 # %%
 import glob, os
+import torch
+assert torch.cuda.is_available(), "GPU 가 없습니다. 런타임 > 런타임 유형 변경 > T4 GPU 를 선택한 뒤 다시 실행하세요."
 MODEL = "stable-diffusion-v1-5/stable-diffusion-v1-5"
 CONTROLNET = "lllyasviel/control_v11p_sd15_scribble"
-STYLE_TRIGGER = "minhwa style"
+STYLE_TRIGGER = "joseon painting style"   # 01 노트북과 같아야 함
 # 가장 최근에 학습한 LoRA 를 기본으로 사용 (원하는 폴더로 직접 지정해도 됨)
 LORA_DIR = sorted(glob.glob(f"{BASE}/outputs/lora_*"), key=os.path.getmtime)[-1]
 print("LoRA:", LORA_DIR)

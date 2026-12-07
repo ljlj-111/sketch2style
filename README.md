@@ -1,4 +1,4 @@
-# Sketch2Style: 손 스케치 → 화풍 이미지 생성 (SD1.5 + ControlNet + LoRA)
+# Sketch2Style: 손 스케치 → 조선 회화풍 이미지 생성 (SD1.5 + ControlNet + LoRA)
 
 코랩에서 열기: [01_build_dataset](https://colab.research.google.com/github/ljlj-111/sketch2style/blob/main/01_build_dataset.ipynb) · [02_train_lora](https://colab.research.google.com/github/ljlj-111/sketch2style/blob/main/02_train_lora.ipynb) · [03_demo_controlnet](https://colab.research.google.com/github/ljlj-111/sketch2style/blob/main/03_demo_controlnet.ipynb) · [04_pix2pix_baseline_and_eval](https://colab.research.google.com/github/ljlj-111/sketch2style/blob/main/04_pix2pix_baseline_and_eval.ipynb) · [05_publish_to_hub](https://colab.research.google.com/github/ljlj-111/sketch2style/blob/main/05_publish_to_hub.ipynb)
 
@@ -19,7 +19,7 @@
 ## 실행 순서
 | 노트북 | 하는 일 | T4 소요 |
 |---|---|---|
-| `01_build_dataset.ipynb` | 원본 정제·중복제거·512 크롭, train/test 분할, BLIP 캡션(+수정), HED 스케치 쌍 생성 | 10~20분 |
+| `01_build_dataset.ipynb` | Commons·클리블랜드 미술관에서 공개 라이선스 한국 회화 수집(병렬, 시간 제한), 정제·중복제거·512 크롭(긴 그림은 분할), train/test 분할, BLIP 캡션(+수정), HED 스케치 쌍 생성. **GPU 없이도 실행 가능** | CPU 30~40분 / GPU 15분 |
 | `02_train_lora.ipynb` | SD1.5 화풍 LoRA 학습 (rank 16, 3000 step), 전/후 비교 | 1~1.5시간 |
 | `03_demo_controlnet.ipynb` | ControlNet+LoRA 추론, Gradio 데모 (손그림/업로드) → 녹화용 | 5분 |
 | `04_pix2pix_baseline_and_eval.ipynb` | pix2pix 학습, 모든 방법 테스트셋 생성, KID/FID/CLIP/Edge-IoU, 비교 그림 | 40~60분 |
@@ -29,7 +29,7 @@
 
 ```
 MyDrive/sketch2style/
-  data/raw/            ← 01 노트북이 Wikimedia Commons + 미술관 Open Access(CC0) 에서 자동 수집 (직접 모은 그림 추가 가능)
+  data/raw/            ← 01 노트북이 Wikimedia Commons + 클리블랜드 미술관(CC0)에서 자동 수집 (직접 모은 그림 추가 가능)
   data/sources.csv     ← 출처·라이선스
   data/captions.csv    ← 자동 캡션 (수정 가능)
   data/processed/{train,test}/   이미지 + metadata.jsonl
@@ -41,8 +41,8 @@ MyDrive/sketch2style/
 ### 시작하기
 1. 이 폴더(노트북 4개)를 Google Drive 에 올리고, 각 `.ipynb` 를 더블클릭 → **Google Colaboratory 로 열기**.
 2. 런타임 > 런타임 유형 변경 > **T4 GPU**.
-3. 01 → 02 → 03 → 04 → 05 순서로 실행. 01 이 Wikimedia Commons 민화와 클리블랜드·메트 미술관의 CC0 한국 회화를 자동으로 모으고 출처를 기록합니다. 150장보다 적게 모이면 `CATEGORIES` 를 늘리거나 직접 모은 그림을 `data/raw/` 에 추가하세요.
-4. 다른 화풍을 쓰려면 각 노트북의 `STYLE_TRIGGER`(와 04의 `STYLE_TEXT`)만 바꾸세요.
+3. 01 → 02 → 03 → 04 → 05 순서로 실행. 01 은 GPU 없이도 되고, 02~04 는 T4 GPU 가 필요합니다.
+4. 다른 화풍을 쓰려면 01 의 `CATEGORIES` 와 각 노트북의 `STYLE_TRIGGER`(04 는 `STYLE_TEXT` 도)를 바꾸세요.
 
 ### Ablation (기술 설명·결과 분석 점수용)
 - 02 노트북에서 `RANK`(4/16/64) 또는 `STEPS`(1000/3000)를 바꿔 여러 번 실행 → 04가 `outputs/lora_*` 를 모두 자동 비교합니다.
@@ -53,8 +53,8 @@ MyDrive/sketch2style/
 |---|---|
 | HuggingFace card 또는 GitHub repo 이용 + 링크 | 사용 모델 카드(SD1.5, ControlNet, BLIP) + diffusers GitHub 예제 스크립트 사용, 위 표에 링크 |
 | 소스코드 압축파일 | 이 폴더 전체 (`sketch2style.zip`), 같은 내용을 GitHub 저장소에도 올림 |
-| 데이터셋 경로 (발표자료에 포함) | 05 노트북이 만드는 `https://huggingface.co/datasets/<HF아이디>/sketch2style-minhwa` |
-| 학습 결과물 | 05 노트북이 만드는 `https://huggingface.co/<HF아이디>/sd15-lora-...-minhwa` (모델 카드에 평가표 포함) |
+| 데이터셋 경로 (발표자료에 포함) | 05 노트북이 만드는 `https://huggingface.co/datasets/<HF아이디>/sketch2style-joseon` |
+| 학습 결과물 | 05 노트북이 만드는 `https://huggingface.co/<HF아이디>/sd15-lora-...-joseon` (모델 카드에 평가표 포함) |
 
 `SUBMISSION.md` 에 발표자료 "링크" 슬라이드용 문구가 있으니 아이디만 바꿔서 쓰세요.
 
@@ -85,3 +85,6 @@ cd /content/drive/MyDrive/sketch2style && claude
 | 학습 데이터 그림만 똑같이 나옴 (과적합) | STEPS 감소, rank 감소, LoRA 강도 0.6~0.8 |
 | 스크립트 인자 오류 (`unrecognized arguments`) | diffusers 버전과 예제 스크립트 버전 불일치 → 같은 clone 에서 `pip install ./diffusers` |
 | FID 값이 이상하게 큼 | 테스트 표본이 적어 FID 편향 → KID 를 주 지표로 |
+| 수집 셀이 끝나지 않음 | 실패한 요청을 오래 재시도했음 → 병렬 다운로드 + 요청 시간 제한 + 연속 실패 시 출처 중단 + 출처별 15분 제한 |
+| `cannot identify image file` | 서버가 이미지 대신 오류 페이지를 줌 → 응답 형식 검사 후 저장, 깨진 파일 자동 정리 |
+| 메트 미술관 API 410 오류 | `/v1/search` 가 2026-10 폐기되고 봇 차단이 강해짐 → 출처에서 제외 |

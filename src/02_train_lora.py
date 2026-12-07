@@ -16,6 +16,8 @@
 from google.colab import drive
 drive.mount('/content/drive')
 BASE = "/content/drive/MyDrive/sketch2style"
+import torch
+assert torch.cuda.is_available(), "GPU 가 없습니다. 런타임 > 런타임 유형 변경 > T4 GPU 를 선택한 뒤 다시 실행하세요."
 !nvidia-smi --query-gpu=name,memory.total --format=csv
 
 # %% [markdown]
@@ -36,10 +38,11 @@ BASE = "/content/drive/MyDrive/sketch2style"
 
 # %%
 MODEL = "stable-diffusion-v1-5/stable-diffusion-v1-5"
-STYLE_TRIGGER = "minhwa style"
+STYLE_TRIGGER = "joseon painting style"   # 01 노트북과 같아야 함
 RANK = 16
 import os
 N_TRAIN = len([f for f in os.listdir(f"{BASE}/data/processed/train") if f.endswith(".jpg")])
+assert N_TRAIN >= 50, f"학습 이미지가 {N_TRAIN}장뿐입니다. 01 노트북을 먼저 끝까지 실행하세요."
 # 데이터 수에 맞춰 step 자동 설정: 이미지당 약 10 step (최소 1000, 최대 3000) → 너무 적은 데이터에서 과적합 방지
 STEPS = min(3000, max(1000, (N_TRAIN * 10) // 100 * 100))
 print(f"train {N_TRAIN}장 → STEPS {STEPS}")
@@ -49,10 +52,12 @@ GRAD_ACC = 4                 # 유효 배치 4
 RES = 512
 SEED = 42
 
-TRAIN_DIR = f"{BASE}/data/processed/train"
+TRAIN_DIR_DRIVE = f"{BASE}/data/processed/train"
+TRAIN_DIR = "/content/train_local"          # Drive 는 읽기가 느려서 로컬 디스크로 복사해 학습
 OUTPUT_DIR = f"{BASE}/outputs/lora_r{RANK}_s{STEPS}"
 VAL_PROMPT = f"{STYLE_TRIGGER}, a tiger sitting under a pine tree"
 print(OUTPUT_DIR)
+!rm -rf "{TRAIN_DIR}" && cp -r "{TRAIN_DIR_DRIVE}" "{TRAIN_DIR}" && ls "{TRAIN_DIR}" | wc -l
 
 # %% [markdown]
 # ## 3. 학습

@@ -29,12 +29,13 @@ import numpy as np, torch, torch.nn as nn
 from PIL import Image
 import matplotlib.pyplot as plt
 
-STYLE_TRIGGER = "minhwa style"
-STYLE_TEXT = "a traditional Korean folk painting (minhwa)"    # CLIP-style 기준 문장
+STYLE_TRIGGER = "joseon painting style"   # 01 노트북과 같아야 함
+STYLE_TEXT = "a traditional Korean painting from the Joseon dynasty"    # CLIP-style 기준 문장
 PROC, SKETCH = f"{BASE}/data/processed", f"{BASE}/data/sketch"
 OUT = f"{BASE}/outputs"
 for d in ["pix2pix", "eval", "figures"]: os.makedirs(f"{OUT}/{d}", exist_ok=True)
 device = "cuda"
+assert torch.cuda.is_available(), "GPU 가 없습니다. 런타임 > 런타임 유형 변경 > T4 GPU 를 선택하세요."
 torch.manual_seed(0); random.seed(0); np.random.seed(0)
 
 # %% [markdown]
@@ -42,17 +43,19 @@ torch.manual_seed(0); random.seed(0); np.random.seed(0)
 
 # %%
 from torch.utils.data import Dataset, DataLoader
+from tqdm.auto import tqdm
 import torchvision.transforms.functional as TF
 
 class PairDS(Dataset):
     def __init__(self, split, size=256, train=True):
         self.imgs = sorted(glob.glob(f"{PROC}/{split}/*.jpg"))
         self.size, self.train = size, train
+        # Drive 읽기가 느리므로 처음에 한 번만 읽어 메모리에 보관 (256px 수백 장 = 수십 MB)
+        self.cache = [(Image.open(p.replace("/processed/", "/sketch/").replace(".jpg", ".png")).convert("RGB").resize((size, size)),
+                       Image.open(p).convert("RGB").resize((size, size))) for p in tqdm(self.imgs, desc=f"{split} 로딩")]
     def __len__(self): return len(self.imgs)
     def __getitem__(self, i):
-        y = Image.open(self.imgs[i]).convert("RGB")
-        x = Image.open(self.imgs[i].replace("/processed/", "/sketch/").replace(".jpg", ".png")).convert("RGB")
-        x, y = x.resize((self.size, self.size)), y.resize((self.size, self.size))
+        x, y = self.cache[i]
         if self.train and random.random() < 0.5:           # 입력/정답을 같이 뒤집어야 함
             x, y = TF.hflip(x), TF.hflip(y)
         n = lambda im: TF.to_tensor(im) * 2 - 1
@@ -100,7 +103,7 @@ def init_w(m):
 
 # %%
 EPOCHS, BS, LAMBDA_L1 = 150, 4, 100
-dl = DataLoader(PairDS("train"), batch_size=BS, shuffle=True, num_workers=2, drop_last=True)
+dl = DataLoader(PairDS("train"), batch_size=BS, shuffle=True, num_workers=0, drop_last=True)
 G, D = UNetG().to(device), PatchD().to(device)
 G.apply(init_w); D.apply(init_w)
 optG = torch.optim.Adam(G.parameters(), 2e-4, betas=(0.5, 0.999))
@@ -154,9 +157,9 @@ results = {}          # method -> list of PIL (512)
 
 G.eval()
 with torch.no_grad():
-    outs = []
-    for p in test_imgs:
-        x, _ = PairDS("test", train=False)[test_imgs.index(p)]
+    outs, test_ds = [], PairDS("test", train=False)
+    for i, p in enumerate(test_imgs):
+        x, _ = test_ds[i]
         y = G(x[None].to(device))[0].cpu()
         outs.append(TF.to_pil_image((y + 1) / 2).resize((512, 512), Image.BICUBIC))
 results["pix2pix"] = outs
@@ -194,7 +197,7 @@ results["SD+CN (no LoRA)"] = run_sd(None, 0)
 for d in lora_dirs:                                     # rank/step ablation
     name = os.path.basename(d)
     results[f"SD+CN+{name}"] = run_sd(name, 1.0)
-best = os.path.basename(lora_dirs[-1])                  # LoRA 강도 ablation 은 마지막 LoRA 로
+best = os.path.basename(max(lora_dirs, key=os.path.getmtime))   # LoRA 강도 ablation 은 가장 최근 LoRA 로
 for s in [0.4, 0.7]:
     results[f"SD+CN+{best}@{s}"] = run_sd(best, s)
 
