@@ -334,7 +334,9 @@ print({k: f"원본 {len(v)}장 → {sum(len(t) for _, t in v)}장" for k, v in s
 # ⏱ 수백 장 기준 GPU 2~3분, CPU 10~20분. 이 단계부터는 위 결과가 Drive 에 저장돼 있으니, 중간에 GPU 런타임으로 바꿔도 **0번 설정 셀 2개 실행 후 여기부터** 이어서 하면 됩니다.
 
 # %%
-import torch
+import os, json, torch
+from PIL import Image
+from tqdm.auto import tqdm
 from transformers import BlipProcessor, BlipForConditionalGeneration
 
 device = "cuda" if torch.cuda.is_available() else "cpu"
