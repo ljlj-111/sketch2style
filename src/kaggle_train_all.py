@@ -542,7 +542,7 @@ print(OUTPUT_DIR)
 # %% [markdown]
 # ## 3. 학습
 # - `--checkpointing_steps` 로 500 step 마다 체크포인트를 저장합니다 (같은 세션에서 셀을 다시 실행하면 이어서 학습).
-# - T4 는 bf16 미지원 → fp16 사용.
+# - T4 는 bf16 미지원 → fp16 사용. `--mixed_precision` 은 accelerate 와 **스크립트 인자 양쪽에** 줘야 함 (스크립트 쪽이 빠지면 LoRA 가중치가 fp32 로 변환되지 않아 `Attempting to unscale FP16 gradients` 오류).
 # - 메모리가 부족하면(CUDA OOM) `--gradient_checkpointing` 과 `--use_8bit_adam` 이 이미 켜져 있으니 RES 를 448 로 낮추거나 RANK 를 줄이세요.
 
 # %%
@@ -556,6 +556,7 @@ print(OUTPUT_DIR)
   --max_train_steps={STEPS} --learning_rate={LR} \
   --lr_scheduler="cosine" --lr_warmup_steps=100 \
   --rank={RANK} --seed={SEED} \
+  --mixed_precision="fp16" \
   --dataloader_num_workers=2 \
   --checkpointing_steps=500 --checkpoints_total_limit=2 \
   --resume_from_checkpoint="latest" \
