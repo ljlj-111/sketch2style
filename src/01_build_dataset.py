@@ -172,9 +172,18 @@ import imagehash
 MIN_SIDE = 384          # 이보다 작은 이미지는 버림
 HASH_DIST = 4           # perceptual hash 거리가 이 이하면 중복으로 간주
 
+from tqdm.auto import tqdm
+import shutil
+Image.MAX_IMAGE_PIXELS = 300_000_000   # 아주 큰 고해상도 원본도 열 수 있게
+WORK_MAX = 1024                        # 처리 전에 이 크기로 먼저 줄여서 속도 확보
+
 def load_rgb(path):
     img = Image.open(path)
+    if img.format == "JPEG":
+        img.draft("RGB", (WORK_MAX, WORK_MAX))   # JPEG 은 디코딩 단계에서 바로 축소 (수십 배 빠름)
     img = ImageOps.exif_transpose(img)
+    if max(img.size) > WORK_MAX:
+        img.thumbnail((WORK_MAX, WORK_MAX), Image.BILINEAR)   # 원본이 큰 PNG 등도 먼저 축소
     if img.mode in ("RGBA", "LA", "P"):
         img = img.convert("RGBA")
         bg = Image.new("RGBA", img.size, (255, 255, 255, 255))
@@ -187,8 +196,12 @@ def center_square(img, res=RES):
     img = img.crop(((w - s) // 2, (h - s) // 2, (w - s) // 2 + s, (h - s) // 2 + s))
     return img.resize((res, res), Image.LANCZOS)
 
+# 이전 실행에서 남은 결과를 지우고 새로 만듦 (장수가 달라지면 옛 파일이 섞이는 문제 방지)
+for d in [f"{PROC}/train", f"{PROC}/test", f"{SKETCH}/train", f"{SKETCH}/test"]:
+    shutil.rmtree(d, ignore_errors=True); os.makedirs(d, exist_ok=True)
+
 kept, hashes, log = [], [], {"unreadable": 0, "too_small": 0, "duplicate": 0}
-for fn in sorted(os.listdir(RAW)):
+for fn in tqdm(sorted(os.listdir(RAW)), desc="정제"):
     if fn.startswith('.'):
         continue
     try:
@@ -207,7 +220,7 @@ random.Random(SEED).shuffle(kept)
 n_test = max(1, int(len(kept) * TEST_RATIO))
 splits = {"test": kept[:n_test], "train": kept[n_test:]}
 for split, items in splits.items():
-    for i, (fn, img) in enumerate(items):
+    for i, (fn, img) in enumerate(tqdm(items, desc=f"{split} 저장")):
         img.save(f"{PROC}/{split}/{split}_{i:04d}.jpg", quality=95)
 print("제거 통계:", log)
 print({k: len(v) for k, v in splits.items()})
@@ -235,7 +248,7 @@ def caption(img):
 
 rows = []
 for split in ["train", "test"]:
-    for fn in sorted(os.listdir(f"{PROC}/{split}")):
+    for fn in tqdm(sorted(os.listdir(f"{PROC}/{split}")), desc=f"{split} 캡션"):
         if fn.endswith(".jpg"):
             c = caption(Image.open(f"{PROC}/{split}/{fn}").convert("RGB"))
             rows.append({"split": split, "file_name": fn, "blip": c})
@@ -251,6 +264,12 @@ del blip; torch.cuda.empty_cache()
 # %%
 import pandas as pd
 CAP_CSV = f"{BASE}/data/captions.csv"
+cur_files = {(r["split"], r["file_name"]) for r in rows}
+if os.path.exists(CAP_CSV):
+    prev = pd.read_csv(CAP_CSV)
+    if set(zip(prev.split, prev.file_name)) != cur_files:
+        print("이미지 구성이 바뀌어 captions.csv 를 새로 만듭니다 (이전 파일은 captions_old.csv 로 백업).")
+        os.replace(CAP_CSV, CAP_CSV.replace(".csv", "_old.csv"))
 if not os.path.exists(CAP_CSV):
     df = pd.DataFrame(rows)
     df["text"] = STYLE_TRIGGER + ", " + df["blip"]
@@ -280,7 +299,7 @@ from controlnet_aux import HEDdetector
 hed = HEDdetector.from_pretrained("lllyasviel/Annotators")
 
 for split in ["train", "test"]:
-    for fn in sorted(os.listdir(f"{PROC}/{split}")):
+    for fn in tqdm(sorted(os.listdir(f"{PROC}/{split}")), desc=f"{split} 스케치"):
         if not fn.endswith(".jpg"):
             continue
         img = Image.open(f"{PROC}/{split}/{fn}").convert("RGB")
