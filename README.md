@@ -1,0 +1,87 @@
+# Sketch2Style: 손 스케치 → 화풍 이미지 생성 (SD1.5 + ControlNet + LoRA)
+
+코랩에서 열기: [01_build_dataset](https://colab.research.google.com/github/ljlj-111/sketch2style/blob/main/01_build_dataset.ipynb) · [02_train_lora](https://colab.research.google.com/github/ljlj-111/sketch2style/blob/main/02_train_lora.ipynb) · [03_demo_controlnet](https://colab.research.google.com/github/ljlj-111/sketch2style/blob/main/03_demo_controlnet.ipynb) · [04_pix2pix_baseline_and_eval](https://colab.research.google.com/github/ljlj-111/sketch2style/blob/main/04_pix2pix_baseline_and_eval.ipynb) · [05_publish_to_hub](https://colab.research.google.com/github/ljlj-111/sketch2style/blob/main/05_publish_to_hub.ipynb)
+
+`src/` 에는 노트북과 같은 내용의 파이썬 소스(`# %%` 셀 형식)가 있고, `python3 tools/py2nb.py . src/*.py` 로 노트북을 다시 만듭니다.
+
+시각지능학습 기말 프로젝트 코드. Google Colab(T4 GPU) 무료 런타임 기준입니다.
+
+## 사용한 Foundation 모델 / 코드 (발표자료에 링크 첨부)
+| 역할 | 링크 |
+|---|---|
+| 베이스 생성 모델 | https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5 |
+| 구도 제어 (ControlNet scribble) | https://huggingface.co/lllyasviel/control_v11p_sd15_scribble |
+| LoRA 학습 스크립트 | https://github.com/huggingface/diffusers/tree/main/examples/text_to_image |
+| 자동 캡션 | https://huggingface.co/Salesforce/blip-image-captioning-large |
+| 스케치 추출 (HED) | https://github.com/huggingface/controlnet_aux |
+| 베이스라인 (pix2pix) | https://github.com/junyanz/pytorch-CycleGAN-and-pix2pix |
+
+## 실행 순서
+| 노트북 | 하는 일 | T4 소요 |
+|---|---|---|
+| `01_build_dataset.ipynb` | 원본 정제·중복제거·512 크롭, train/test 분할, BLIP 캡션(+수정), HED 스케치 쌍 생성 | 10~20분 |
+| `02_train_lora.ipynb` | SD1.5 화풍 LoRA 학습 (rank 16, 3000 step), 전/후 비교 | 1~1.5시간 |
+| `03_demo_controlnet.ipynb` | ControlNet+LoRA 추론, Gradio 데모 (손그림/업로드) → 녹화용 | 5분 |
+| `04_pix2pix_baseline_and_eval.ipynb` | pix2pix 학습, 모든 방법 테스트셋 생성, KID/FID/CLIP/Edge-IoU, 비교 그림 | 40~60분 |
+| `05_publish_to_hub.ipynb` | 데이터셋·LoRA 를 HuggingFace 에 올리고 데이터셋/모델 카드 자동 작성, 제출 링크 출력 | 5분 |
+
+모든 데이터와 결과는 Google Drive의 `MyDrive/sketch2style/` 에 저장되어 런타임이 끊겨도 남습니다.
+
+```
+MyDrive/sketch2style/
+  data/raw/            ← 01 노트북이 Wikimedia Commons 에서 자동 수집 (직접 모은 그림 추가 가능)
+  data/sources.csv     ← 출처·라이선스
+  data/captions.csv    ← 자동 캡션 (수정 가능)
+  data/processed/{train,test}/   이미지 + metadata.jsonl
+  data/sketch/{train,test}/      스케치
+  outputs/lora_r16_s3000/        LoRA 가중치 (pytorch_lora_weights.safetensors)
+  outputs/pix2pix/  outputs/eval/metrics.csv  outputs/figures/*.png
+```
+
+### 시작하기
+1. 이 폴더(노트북 4개)를 Google Drive 에 올리고, 각 `.ipynb` 를 더블클릭 → **Google Colaboratory 로 열기**.
+2. 런타임 > 런타임 유형 변경 > **T4 GPU**.
+3. 01 → 02 → 03 → 04 → 05 순서로 실행. 01 이 Wikimedia Commons 에서 민화 이미지(퍼블릭 도메인/CC)를 자동으로 모으고 출처를 기록합니다. 150장보다 적게 모이면 `CATEGORIES` 를 늘리거나 직접 모은 그림을 `data/raw/` 에 추가하세요.
+4. 다른 화풍을 쓰려면 각 노트북의 `STYLE_TRIGGER`(와 04의 `STYLE_TEXT`)만 바꾸세요.
+
+### Ablation (기술 설명·결과 분석 점수용)
+- 02 노트북에서 `RANK`(4/16/64) 또는 `STEPS`(1000/3000)를 바꿔 여러 번 실행 → 04가 `outputs/lora_*` 를 모두 자동 비교합니다.
+- 04는 LoRA 강도 0 / 0.4 / 0.7 / 1.0 도 비교해 "화풍 vs 구도 보존" trade-off 그래프를 그립니다.
+
+## 제출 규칙 대응 (HF card / GitHub repo / 데이터셋 경로)
+| 규칙 | 이 프로젝트에서 |
+|---|---|
+| HuggingFace card 또는 GitHub repo 이용 + 링크 | 사용 모델 카드(SD1.5, ControlNet, BLIP) + diffusers GitHub 예제 스크립트 사용, 위 표에 링크 |
+| 소스코드 압축파일 | 이 폴더 전체 (`sketch2style.zip`), 같은 내용을 GitHub 저장소에도 올림 |
+| 데이터셋 경로 (발표자료에 포함) | 05 노트북이 만드는 `https://huggingface.co/datasets/<HF아이디>/sketch2style-minhwa` |
+| 학습 결과물 | 05 노트북이 만드는 `https://huggingface.co/<HF아이디>/sd15-lora-...-minhwa` (모델 카드에 평가표 포함) |
+
+`SUBMISSION.md` 에 발표자료 "링크" 슬라이드용 문구가 있으니 아이디만 바꿔서 쓰세요.
+
+### GitHub 저장소
+코드 저장소: https://github.com/ljlj-111/sketch2style
+
+## Claude Code 와 Colab 같이 쓰기
+코랩 셀을 Claude 가 직접 실행할 수는 없으므로, 아래 둘 중 편한 방법을 쓰세요.
+
+**A. (가장 간단) Drive 공유 폴더 방식** — 노트북은 Drive에 두고 코랩에서 실행, 에러가 나면 셀 출력(에러 메시지 전체)을 이 프로젝트 스레드에 붙여 넣으면 수정본을 드립니다. 에러와 해결 과정을 `troubleshooting_log.md` 에 쌓아 두면 발표의 "문제 해결(10점)" 슬라이드가 됩니다.
+
+**B. 코랩 런타임 안에서 Claude Code 실행** — 코랩 왼쪽 아래 **터미널**을 열고:
+```bash
+curl -fsSL https://claude.ai/install.sh | bash
+export PATH="$HOME/.local/bin:$PATH"
+cd /content/drive/MyDrive/sketch2style && claude
+```
+표시되는 로그인 URL을 브라우저에서 열어 인증하면, Claude Code 가 GPU 런타임에서 직접 파일을 읽고 고치고 학습 명령을 실행할 수 있습니다. (런타임이 재시작되면 설치를 다시 해야 합니다.)
+
+## 자주 나는 문제와 해결
+| 증상 | 원인 / 해결 |
+|---|---|
+| `CUDA out of memory` | `--gradient_checkpointing`, `--use_8bit_adam` 사용 중. 그래도 나면 RES 448, RANK 8 |
+| 학습 도중 코랩 연결 끊김 | 500 step 마다 Drive 체크포인트, 같은 셀 재실행 시 `latest` 에서 재개 |
+| `bf16 is not supported` | T4 는 fp16 만 지원 → `--mixed_precision fp16` |
+| 생성 이미지가 새까맣게 나옴 | safety checker 오탐 → `safety_checker=None` |
+| 손그림 입력 결과가 엉망 | scribble ControlNet 은 검은 배경/흰 선 → 캔버스 이미지 반전 (03에 구현) |
+| 학습 데이터 그림만 똑같이 나옴 (과적합) | STEPS 감소, rank 감소, LoRA 강도 0.6~0.8 |
+| 스크립트 인자 오류 (`unrecognized arguments`) | diffusers 버전과 예제 스크립트 버전 불일치 → 같은 clone 에서 `pip install ./diffusers` |
+| FID 값이 이상하게 큼 | 테스트 표본이 적어 FID 편향 → KID 를 주 지표로 |

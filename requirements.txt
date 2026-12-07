@@ -1,0 +1,12 @@
+# Colab 기본 환경(torch, torchvision, transformers, pandas, matplotlib) 위에 추가로 설치되는 패키지
+diffusers
+accelerate
+peft
+bitsandbytes
+datasets
+huggingface_hub
+controlnet_aux
+imagehash
+gradio
+torchmetrics[image]
+torch-fidelity
