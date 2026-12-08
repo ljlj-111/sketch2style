@@ -70,6 +70,8 @@ S.mount("https://", adapter)
 
 SRC_CSV = f"{BASE}/data/sources.csv"
 HEADER = ["file_name", "source_url", "license", "artist", "category"]
+# 노출 장면이 있는 그림은 제외 (Kaggle 자동 검토에서 NSFW 로 오탐되어 계정이 정지된 적 있음)
+EXCLUDE = re.compile(r"hyewon|shin yun-?bok|sin yun-?bok|신윤복|혜원|chunhwa|춘화|erotic|nude|bath", re.I)
 
 def is_image(path_or_bytes):
     try:
@@ -105,7 +107,10 @@ good_rows, removed = [], 0
 if os.path.exists(SRC_CSV):
     for r in csv.DictReader(open(SRC_CSV, encoding="utf-8")):
         p = f"{RAW}/{r['file_name']}"
-        if os.path.exists(p) and is_image(p): good_rows.append(r)
+        if EXCLUDE.search(f"{r['artist']} {r['category']}"):
+            removed += 1
+            if os.path.exists(p): os.remove(p)
+        elif os.path.exists(p) and is_image(p): good_rows.append(r)
         else:
             removed += 1
             if os.path.exists(p): os.remove(p)
@@ -197,7 +202,7 @@ cats, frontier = [], list(CATEGORIES)
 for _ in range(SUBCAT_DEPTH + 1):
     nxt = []
     for c in frontier:
-        if c in cats: continue
+        if c in cats or EXCLUDE.search(c): continue
         cats.append(c); nxt += subcats(c)
     frontier = nxt
 print(f"카테고리 {len(cats)}개 조회")
@@ -210,6 +215,7 @@ for c in tqdm(cats, desc="메타데이터"):
         ii = (p.get("imageinfo") or [{}])[0]
         meta = ii.get("extmetadata", {})
         lic = meta.get("LicenseShortName", {}).get("value", "")
+        if EXCLUDE.search(f"{p.get('title', '')} {meta.get('Artist', {}).get('value', '')}"): skip["excluded"] += 1; continue
         if ii.get("mime") not in ("image/jpeg", "image/png"): skip["format"] += 1; continue
         if not OK_LICENSE.search(lic): skip["license"] += 1; continue
         records.append({"file_name": f"commons_{p['pageid']}.jpg",
