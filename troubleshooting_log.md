@@ -9,3 +9,8 @@
 | 2026-12-07 | 01 / 정제 | 병풍·두루마리 같은 긴 그림은 가운데만 잘려 대부분 버려짐 | 정사각형 중앙 크롭 | 비율 1.5 이상이면 긴 방향으로 최대 4장 분할, train/test 는 원본 단위로 분할해 누수 방지 |
 | 2026-12-08 | Kaggle / 02 학습 | `ImportError: Found an incompatible version of torchao. Found version 0.10.0, but only versions above 0.16.0 are supported` → 다음 셀에서 `no file named pytorch_lora_weights` | Kaggle 이미지에 기본 설치된 torchao 0.10 을 최신 peft 가 감지하고 LoRA 레이어 생성 단계에서 오류. 셸 명령(`!accelerate`)은 실패해도 노트북이 멈추지 않아 다음 셀에서 엉뚱한 오류로 보임 | torchao 제거(`pip uninstall -y torchao`), 학습 직후 가중치 파일 존재를 assert 로 확인, `huggingface_hub` 강제 업그레이드(-U) 제거 (datasets 4.8.5 가 hub<2.0 요구하는 충돌 경고) |
 | 2026-12-08 | Kaggle / 02 학습 | 학습 첫 step 에서 `ValueError: Attempting to unscale FP16 gradients.` | `--mixed_precision fp16` 을 `accelerate launch` 에만 주고 학습 스크립트 인자에는 안 줌 → 스크립트가 `args.mixed_precision` 으로 LoRA 파라미터를 fp32 로 올리는 처리를 건너뛰어 fp16 그래디언트를 GradScaler 가 거부 | 스크립트 인자에도 `--mixed_precision="fp16"` 추가 |
+
+## Kaggle 계정 정지 (NSFW 자동 탐지 오탐)
+- 증상: 첫 실행 노트북이 Kaggle 자동 검토에서 "sexually suggestive (NSFW)"로 분류되어 계정 정지.
+- 원인 추정: 수집 범주 중 `Category:Hyewon pungsokdo`(신윤복 풍속화)에 목욕·기방 장면 등 노출이 있는 고전 회화가 포함되고, 01 노트북이 샘플 이미지를 출력에 표시함.
+- 해결: 해당 범주를 수집 목록에서 제외, Kaggle에 이의 신청. 교훈: 공개 플랫폼에서는 고전 미술이라도 자동 필터 기준으로 데이터를 선별해야 함.

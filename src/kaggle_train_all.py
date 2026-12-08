@@ -195,7 +195,6 @@ CATEGORIES = [
     "Category:Chaekgeori",                              # 책가도 (~41)
     "Category:Paintings from Korea",                    # (~68)
     "Category:Paintings in the National Museum of Korea",  # (~106)
-    "Category:Hyewon pungsokdo",                        # 혜원 풍속도 (~66)
     "Category:Danwon pungsokdo",                        # 단원 풍속도 (~57)
     "Category:Kim Hong-do",                             # (~56)
     "Category:Jeong Seon",                              # 겸재 정선 (~46)
