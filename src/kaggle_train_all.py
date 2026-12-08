@@ -489,7 +489,7 @@ print(f"train {sum(df.split=='train')}장 / test {sum(df.split=='test')}장, 캡
 # %% [markdown]
 #
 # - 베이스 모델: https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5
-# - 학습 스크립트: https://github.com/huggingface/diffusers/tree/main/examples/text_to_image (`train_text_to_image_lora.py`)
+# - 학습 스크립트: https://github.com/huggingface/diffusers/tree/v0.43.0/examples/text_to_image (`train_text_to_image_lora.py`, v0.43.0 고정)
 # - LoRA 논문: Hu et al., *LoRA: Low-Rank Adaptation of Large Language Models*, 2021
 #
 # **원리 요약 (발표 기술 설명용)**
@@ -497,7 +497,7 @@ print(f"train {sum(df.split=='train')}장 / test {sum(df.split=='test')}장, 캡
 # - LoRA 는 U-Net 어텐션의 가중치 W 를 고정하고 ΔW = B·A (rank r) 만 학습합니다. SD1.5 전체 약 860M 파라미터 중 수 MB 수준만 학습하므로 T4 한 장으로 가능합니다.
 # - 손실: ‖ε − ε_θ(z_t, t, c)‖² (노이즈 예측 MSE)
 #
-# GPU: **T4**. 기본 설정(rank 16, 3000 step)은 T4에서 약 1~1.5시간 걸립니다.
+# 런타임은 GPU (T4 / L4 / A100 모두 동작). 기본 설정(rank 16, 최대 2000 step, 유효 배치 4)은 T4 약 2~2.5시간, L4 약 1시간, A100 약 30~40분.
 
 # %%
 import torch
@@ -506,14 +506,15 @@ assert torch.cuda.is_available(), "GPU 가 없습니다. Session options 에서 
 
 # %% [markdown]
 # ## 1. 설치
-# 학습 스크립트와 라이브러리 버전이 어긋나지 않도록 **같은 클론에서** diffusers 를 설치합니다.
+# 학습 스크립트와 라이브러리 버전이 어긋나지 않도록 **릴리스 v0.43.0 으로 고정**합니다.
+# (처음에는 main 브랜치를 받았는데, main 은 매일 바뀌어서 개발 버전을 요구하는 등 재현이 안 되는 문제가 있었음)
 
 # %%
 %cd /tmp
-!git clone -q --depth 1 https://github.com/huggingface/diffusers.git || echo "이미 클론됨"
-!pip -q install ./diffusers
+!git clone -q --depth 1 --branch v0.43.0 https://github.com/huggingface/diffusers.git diffusers || echo "이미 클론됨"
 !pip -q install -r diffusers/examples/text_to_image/requirements.txt
-!pip -q install peft bitsandbytes
+# 검증한 버전 조합으로 고정 (코랩 기본 패키지와 섞이면 huggingface_hub 버전 충돌이 날 수 있음)
+!pip -q install "diffusers==0.43.0" "transformers==5.27.0" "accelerate==1.16.0" "peft==0.22.0" "huggingface_hub==2.6.0" "datasets==5.2.0"
 !pip -q uninstall -y torchao   # 구버전 torchao 가 깔려 있으면 peft 가 LoRA 생성·로딩 중 ImportError 를 냄 (Kaggle 에서 실제 발생)
 !accelerate config default --mixed_precision fp16
 
@@ -528,19 +529,23 @@ RANK = 16
 import os
 N_TRAIN = len([f for f in os.listdir(f"{BASE}/data/processed/train") if f.endswith(".jpg")])
 assert N_TRAIN >= 50, f"학습 이미지가 {N_TRAIN}장뿐입니다. 01 노트북을 먼저 끝까지 실행하세요."
-# 데이터 수에 맞춰 step 자동 설정: 이미지당 약 10 step (최소 1000, 최대 3000) → 너무 적은 데이터에서 과적합 방지
-STEPS = min(3000, max(1000, (N_TRAIN * 10) // 100 * 100))
+# 데이터 수에 맞춰 step 자동 설정: 유효 배치 4 기준 약 10 epoch (최소 1000, 최대 2000) → 적은 데이터에서 과적합 방지
+STEPS = min(2000, max(1000, (N_TRAIN * 10 // 4) // 100 * 100))
 print(f"train {N_TRAIN}장 → STEPS {STEPS}")
 LR = 1e-4
-BATCH = 1
-GRAD_ACC = 4                 # 유효 배치 4
+# GPU 메모리에 맞춰 자동 설정 (유효 배치는 항상 4 로 같음 → 결과는 GPU 종류와 무관하게 비교 가능)
+VRAM_GB = torch.cuda.get_device_properties(0).total_memory / 1024**3
+if VRAM_GB >= 20:            # L4(24GB) / A100(40GB+): 한 번에 4장, 체크포인팅 없이 → 빠름
+    BATCH, GRAD_ACC, GC = 4, 1, ""
+else:                        # T4(16GB): 1장씩 4번 누적, gradient checkpointing 으로 메모리 절약
+    BATCH, GRAD_ACC, GC = 1, 4, "--gradient_checkpointing"
+print(f"GPU {torch.cuda.get_device_name(0)} {VRAM_GB:.0f}GB → batch {BATCH} x accum {GRAD_ACC} {GC}")
 RES = 512
 SEED = 42
 
 TRAIN_DIR_DRIVE = f"{BASE}/data/processed/train"
 TRAIN_DIR = "/tmp/train_local"          # 학습용 로컬 복사본
 OUTPUT_DIR = f"{BASE}/outputs/lora_r{RANK}_s{STEPS}"
-VAL_PROMPT = f"{STYLE_TRIGGER}, a tiger sitting under a pine tree"
 print(OUTPUT_DIR)
 !rm -rf "{TRAIN_DIR}" && cp -r "{TRAIN_DIR_DRIVE}" "{TRAIN_DIR}" && ls "{TRAIN_DIR}" | wc -l
 
@@ -548,7 +553,8 @@ print(OUTPUT_DIR)
 # ## 3. 학습
 # - `--checkpointing_steps` 로 500 step 마다 체크포인트를 저장합니다 (같은 세션에서 셀을 다시 실행하면 이어서 학습).
 # - T4 는 bf16 미지원 → fp16 사용. `--mixed_precision` 은 accelerate 와 **스크립트 인자 양쪽에** 줘야 함 (스크립트 쪽이 빠지면 LoRA 가중치가 fp32 로 변환되지 않아 `Attempting to unscale FP16 gradients` 오류).
-# - 메모리가 부족하면(CUDA OOM) `--gradient_checkpointing` 과 `--use_8bit_adam` 이 이미 켜져 있으니 RES 를 448 로 낮추거나 RANK 를 줄이세요.
+# - 검증 이미지 생성(`--validation_prompt`)은 끄고, 학습 후 아래 5번 셀에서 직접 전/후 비교를 만듭니다 (학습 시간 절약 + 학습 도중 실패 지점 줄이기).
+# - 8-bit Adam(bitsandbytes)은 쓰지 않습니다. LoRA 파라미터는 수 MB 라서 메모리 이득이 거의 없고, bitsandbytes 버전 문제로 실패할 위험만 있음.
 
 # %%
 !accelerate launch --mixed_precision="fp16" /tmp/diffusers/examples/text_to_image/train_text_to_image_lora.py \
@@ -557,7 +563,7 @@ print(OUTPUT_DIR)
   --image_column="image" --caption_column="text" \
   --resolution={RES} --center_crop --random_flip \
   --train_batch_size={BATCH} --gradient_accumulation_steps={GRAD_ACC} \
-  --gradient_checkpointing --use_8bit_adam \
+  {GC} \
   --max_train_steps={STEPS} --learning_rate={LR} \
   --lr_scheduler="cosine" --lr_warmup_steps=100 \
   --rank={RANK} --seed={SEED} \
@@ -565,7 +571,6 @@ print(OUTPUT_DIR)
   --dataloader_num_workers=2 \
   --checkpointing_steps=500 --checkpoints_total_limit=2 \
   --resume_from_checkpoint="latest" \
-  --validation_prompt="{VAL_PROMPT}" --num_validation_images=4 --validation_epochs=20 \
   --report_to="tensorboard" \
   --output_dir="{OUTPUT_DIR}"
 
@@ -574,11 +579,26 @@ assert os.path.exists(f"{OUTPUT_DIR}/pytorch_lora_weights.safetensors"), "LoRA �
 print("학습 완료:", OUTPUT_DIR)
 
 # %% [markdown]
-# ## 4. 학습 곡선 (TensorBoard) — 손실 그래프를 캡처해서 발표자료에 넣으세요
+# ## 4. 학습 곡선 — `outputs/figures/` 에 PNG 로 저장되니 그대로 발표자료에 넣으세요
 
 # %%
-# %load_ext tensorboard   (Kaggle 에서는 생략: 학습 로그는 위 셀 출력으로 확인)
-# %tensorboard --logdir "{OUTPUT_DIR}/logs"
+import glob, numpy as np, matplotlib.pyplot as plt
+from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
+pts = {}
+for ev in glob.glob(f"{OUTPUT_DIR}/logs/**/events.out.tfevents.*", recursive=True):
+    ea = EventAccumulator(ev); ea.Reload()
+    if "train_loss" in ea.Tags().get("scalars", []):
+        for e in ea.Scalars("train_loss"): pts[e.step] = e.value     # 이어 학습한 경우 여러 파일을 step 기준으로 합침
+os.makedirs(f"{BASE}/outputs/figures", exist_ok=True)
+if pts:
+    st = np.array(sorted(pts)); lo = np.array([pts[k] for k in st])
+    k = max(1, len(lo) // 50); sm = np.convolve(lo, np.ones(k) / k, mode="valid")
+    plt.figure(figsize=(7, 3))
+    plt.plot(st, lo, alpha=0.25, label="train_loss"); plt.plot(st[k - 1:], sm, label=f"moving avg ({k})")
+    plt.xlabel("step"); plt.ylabel("noise MSE"); plt.title(f"LoRA r{RANK} training loss"); plt.legend(); plt.tight_layout()
+    plt.savefig(f"{BASE}/outputs/figures/lora_r{RANK}_s{STEPS}_loss.png", dpi=150); plt.show()
+else:
+    print("손실 로그를 찾지 못했습니다:", OUTPUT_DIR + "/logs")
 
 # %% [markdown]
 # ## 5. 빠른 확인: LoRA 없음 vs 있음 (같은 시드)
@@ -617,7 +637,7 @@ plt.show()
 # **비교 대상 (같은 테스트 스케치 입력)**
 # | 방법 | 설명 |
 # |---|---|
-# | pix2pix | 우리 데이터(약 200쌍)로 처음부터 학습한 조건부 GAN (U-Net G + PatchGAN D) |
+# | pix2pix | 우리 데이터(약 700쌍)로 처음부터 학습한 조건부 GAN (U-Net G + PatchGAN D) |
 # | SD+ControlNet | 사전학습 foundation 모델, 화풍 학습 없음 (LoRA 0) |
 # | SD+ControlNet+LoRA | 우리 화풍 LoRA 적용 (rank/step 별) |
 #
@@ -628,7 +648,7 @@ plt.show()
 # - Edge-IoU: 생성 이미지에서 다시 뽑은 선과 입력 스케치의 겹침 → 구도 보존도
 
 # %%
-!pip -q install diffusers transformers accelerate peft controlnet_aux "torchmetrics[image]" torch-fidelity
+!pip -q install "diffusers==0.43.0" "transformers==5.27.0" "accelerate==1.16.0" "peft==0.22.0" "huggingface_hub==2.6.0" controlnet_aux "torchmetrics[image]==1.9.0" "torch-fidelity==0.4.0"   # 검증한 버전 조합
 !pip -q uninstall -y torchao   # 구버전 torchao 가 깔려 있으면 peft 가 LoRA 생성·로딩 중 ImportError 를 냄 (Kaggle 에서 실제 발생)
 
 # %%
@@ -710,7 +730,7 @@ def init_w(m):
     if isinstance(m, nn.BatchNorm2d): nn.init.normal_(m.weight, 1, 0.02); nn.init.zeros_(m.bias)
 
 # %%
-EPOCHS, BS, LAMBDA_L1 = 150, 4, 100
+EPOCHS, BS, LAMBDA_L1 = 100, 4, 100   # T4 약 25분, A100 약 10분
 dl = DataLoader(PairDS("train"), batch_size=BS, shuffle=True, num_workers=0, drop_last=True)
 G, D = UNetG().to(device), PatchD().to(device)
 G.apply(init_w); D.apply(init_w)
@@ -782,7 +802,7 @@ pipe.scheduler = UniPCMultistepScheduler.from_config(pipe.scheduler.config)
 pipe.set_progress_bar_config(disable=True)
 NEG = "lowres, blurry, watermark, text, signature, deformed"
 
-lora_dirs = sorted(glob.glob(f"{OUT}/lora_*"))
+lora_dirs = sorted(os.path.dirname(p) for p in glob.glob(f"{OUT}/lora_*/pytorch_lora_weights.safetensors"))   # 학습이 끝난 것만
 assert lora_dirs, "02 노트북으로 LoRA 를 먼저 학습하세요"
 for d in lora_dirs:
     pipe.load_lora_weights(d, adapter_name=os.path.basename(d))
@@ -821,7 +841,7 @@ del pipe; torch.cuda.empty_cache()
 # %%
 from torchmetrics.image.kid import KernelInceptionDistance
 from torchmetrics.image.fid import FrechetInceptionDistance
-from torchmetrics.multimodal.clip_score import CLIPScore
+from transformers import CLIPModel, CLIPProcessor
 from controlnet_aux import HEDdetector
 from scipy.ndimage import binary_dilation
 
@@ -830,7 +850,19 @@ def to_u8(ims, size=299):
 
 real_all = [Image.open(p) for p in sorted(glob.glob(f"{PROC}/train/*.jpg")) + test_imgs]   # 화풍 분포
 real_u8 = to_u8(real_all)
-clip = CLIPScore(model_name_or_path="openai/clip-vit-base-patch16").to(device)
+CLIP_ID = "openai/clip-vit-base-patch16"
+clip_model = CLIPModel.from_pretrained(CLIP_ID).to(device).eval()
+clip_proc = CLIPProcessor.from_pretrained(CLIP_ID)
+
+@torch.no_grad()
+def clip_score(ims, texts):
+    """CLIPScore (Hessel et al. 2021) = 100 * max(cos(이미지, 텍스트), 0) 의 평균. 77 토큰 넘는 캡션은 잘라서 계산."""
+    inp = clip_proc(text=texts, images=[im.convert("RGB") for im in ims], return_tensors="pt",
+                    padding=True, truncation=True, max_length=77).to(device)
+    out = clip_model(**inp)
+    i = out.image_embeds / out.image_embeds.norm(dim=-1, keepdim=True)
+    t = out.text_embeds / out.text_embeds.norm(dim=-1, keepdim=True)
+    return (100 * (i * t).sum(-1).clamp(min=0)).mean().item()
 hed = HEDdetector.from_pretrained("lllyasviel/Annotators")
 
 def edge_iou(gen, fn):
@@ -848,10 +880,9 @@ for m, ims in results.items():
     kid_m, kid_s = kid.compute()
     fid = FrechetInceptionDistance(feature=2048).to(device)
     fid.update(real_u8.to(device), real=True); fid.update(fake.to(device), real=False)
-    c224 = to_u8(ims, 224).to(device)
     fns = [os.path.basename(p) for p in test_imgs]
-    cs_style = clip(c224, [STYLE_TEXT] * n).item(); clip.reset()
-    cs_content = clip(c224, [content[f] for f in fns]).item(); clip.reset()
+    cs_style = clip_score(ims, [STYLE_TEXT] * n)
+    cs_content = clip_score(ims, [content[f] for f in fns])
     eiou = np.mean([edge_iou(im, f) for im, f in zip(ims, fns)])
     rows.append({"method": m, "KID↓": kid_m.item() * 1000, "KID_std": kid_s.item() * 1000, "FID↓(참고)": fid.compute().item(),
                  "CLIP-style↑": cs_style, "CLIP-content↑": cs_content, "Edge-IoU↑": eiou})
@@ -901,12 +932,16 @@ plt.tight_layout(); plt.savefig(f"{OUT}/figures/lora_scale_tradeoff.png", dpi=15
 # Kaggle Add-ons → Secrets 에 `HF_TOKEN` 으로 저장하고 이 노트북에 연결하세요 (맨 위 설정 셀에서 이미 로그인됨).
 
 # %%
-!pip -q install datasets huggingface_hub   # -U 로 강제 업그레이드하면 기존 라이브러리와 버전 충돌
+!pip -q install "datasets==5.2.0" "huggingface_hub==2.6.0"   # 02 와 같은 검증된 버전 조합
 
 # %%
 import os, glob, json
 import pandas as pd
 from huggingface_hub import HfApi, login
+try:
+    HF_TOKEN = userdata.get("HF_TOKEN")
+except Exception as e:
+    raise RuntimeError("코랩 왼쪽 🔑(보안 비밀)에 이름 HF_TOKEN 으로 토큰을 저장하고 '노트북 액세스'를 켠 뒤 다시 실행하세요.") from e
 login(token=HF_TOKEN)
 api = HfApi()
 HF_USER = api.whoami()["name"]
@@ -991,7 +1026,7 @@ size_categories:
 | `text` | BLIP-large 자동 캡션 + 수동 수정, 앞에 트리거 `{STYLE_TRIGGER}` |
 
 ## 구축 과정
-1. Wikimedia Commons 한국 회화 카테고리 9개(퍼블릭 도메인 / CC0 / CC BY(-SA))와 클리블랜드 미술관 Open Access(CC0) 한국 회화를 API 로 수집, 파일별 출처·작가·라이선스를 `sources.csv` 에 기록
+1. Wikimedia Commons 한국 회화 카테고리 8개(퍼블릭 도메인 / CC0 / CC BY(-SA), 노출 장면이 있는 그림은 제외)와 클리블랜드 미술관 Open Access(CC0) 한국 회화를 API 로 수집, 파일별 출처·작가·라이선스를 `sources.csv` 에 기록
 2. EXIF 회전 보정, 짧은 변 384px 미만 제거, perceptual hash 로 중복 제거, 512×512 크롭 (병풍·두루마리 등 긴 그림은 최대 4장으로 분할)
 3. 원본 그림 단위 9:1 train/test 분할 (seed 42, 조각 간 데이터 누수 방지)
 4. [BLIP-large](https://huggingface.co/Salesforce/blip-image-captioning-large) 자동 캡션 → 사람이 검수·수정 (`captions.csv`)
@@ -1016,7 +1051,10 @@ print("데이터셋:", f"https://huggingface.co/datasets/{DATASET_REPO}")
 
 # %%
 metrics = f"{BASE}/outputs/eval/metrics.csv"
-metrics_md = pd.read_csv(metrics).to_markdown(index=False) if os.path.exists(metrics) else "(04 노트북 실행 후 채워짐)"
+def _md(df):
+    try: return df.to_markdown(index=False)          # tabulate 필요
+    except ImportError: return "```\n" + df.to_string(index=False) + "\n```"
+metrics_md = _md(pd.read_csv(metrics)) if os.path.exists(metrics) else "(04 노트북 실행 후 채워짐)"
 if LORA_DIR:
     api.create_repo(MODEL_REPO, private=PRIVATE, exist_ok=True)
     api.upload_file(path_or_fileobj=f"{LORA_DIR}/pytorch_lora_weights.safetensors",
@@ -1046,8 +1084,8 @@ instance_prompt: {STYLE_TRIGGER}
 [ControlNet scribble](https://huggingface.co/lllyasviel/control_v11p_sd15_scribble) 과 함께 쓰면 손 스케치를 조선 회화풍 그림으로 바꿀 수 있습니다.
 
 - 학습 데이터: [{DATASET_REPO}](https://huggingface.co/datasets/{DATASET_REPO})
-- 학습 스크립트: [diffusers train_text_to_image_lora.py](https://github.com/huggingface/diffusers/tree/main/examples/text_to_image)
-- 설정: `{LORA_NAME}`, lr 1e-4 cosine, 512px, fp16, 유효 배치 4, T4 GPU
+- 학습 스크립트: [diffusers v0.43.0 train_text_to_image_lora.py](https://github.com/huggingface/diffusers/tree/v0.43.0/examples/text_to_image)
+- 설정: `{LORA_NAME}`, lr 1e-4 cosine, 512px, fp16, 유효 배치 4, Colab GPU
 - 코드: {GITHUB_URL}
 
 ## 사용법

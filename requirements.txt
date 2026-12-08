@@ -1,12 +1,12 @@
-# Colab 기본 환경(torch, torchvision, transformers, pandas, matplotlib) 위에 추가로 설치되는 패키지
-diffusers
-accelerate
-peft
-bitsandbytes
-datasets
-huggingface_hub
+# Colab 기본 환경(torch, torchvision, pandas, matplotlib) 위에 설치하는 패키지. 2026-12 에 함께 동작을 확인한 버전 조합
+diffusers==0.43.0   # 학습 스크립트는 같은 태그 v0.43.0 의 examples/text_to_image 사용
+transformers==5.27.0
+accelerate==1.16.0
+peft==0.22.0
+huggingface_hub==2.6.0
+datasets==5.2.0
 controlnet_aux
 imagehash
-gradio
-torchmetrics[image]
-torch-fidelity
+gradio==6.33.0
+torchmetrics[image]==1.9.0
+torch-fidelity==0.4.0

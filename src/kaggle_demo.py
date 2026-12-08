@@ -62,7 +62,7 @@ print("테스트 스케치", len(test), "장")
 # 마지막 셀의 `share=True` 링크를 열어 데모를 화면 녹화하면 발표 동영상의 결과 데모가 됩니다.
 
 # %%
-!pip -q install diffusers transformers accelerate peft controlnet_aux "gradio>=4.44,<6"
+!pip -q install "diffusers==0.43.0" "transformers==5.27.0" "accelerate==1.16.0" "peft==0.22.0" "huggingface_hub==2.6.0" controlnet_aux "gradio==6.33.0"   # 검증한 버전 조합 (gradio 를 5.x 로 고정하면 huggingface_hub 가 내려가 transformers 가 깨짐)
 !pip -q uninstall -y torchao   # 구버전 torchao 가 깔려 있으면 peft 가 LoRA 생성·로딩 중 ImportError 를 냄 (Kaggle 에서 실제 발생)
 
 # %%
@@ -73,7 +73,9 @@ MODEL = "stable-diffusion-v1-5/stable-diffusion-v1-5"
 CONTROLNET = "lllyasviel/control_v11p_sd15_scribble"
 STYLE_TRIGGER = "joseon painting style"   # 01 노트북과 같아야 함
 # 가장 최근에 학습한 LoRA 를 기본으로 사용 (원하는 폴더로 직접 지정해도 됨)
-LORA_DIR = sorted(glob.glob(f"{BASE}/outputs/lora_*"), key=os.path.getmtime)[-1]
+_loras = sorted(glob.glob(f"{BASE}/outputs/lora_*/pytorch_lora_weights.safetensors"), key=os.path.getmtime)
+assert _loras, "학습이 끝난 LoRA 가 없습니다. 02 노트북을 먼저 끝까지 실행하세요."
+LORA_DIR = os.path.dirname(_loras[-1])   # 학습 중 끊겨 가중치 파일이 없는 폴더는 건너뜀
 print("LoRA:", LORA_DIR)
 
 # %%

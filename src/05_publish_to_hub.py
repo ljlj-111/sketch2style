@@ -11,13 +11,17 @@
 from google.colab import drive, userdata
 drive.mount('/content/drive')
 BASE = "/content/drive/MyDrive/sketch2style"
-!pip -q install datasets huggingface_hub   # -U 로 강제 업그레이드하면 기존 라이브러리와 버전 충돌
+!pip -q install "datasets==5.2.0" "huggingface_hub==2.6.0"   # 02 와 같은 검증된 버전 조합
 
 # %%
 import os, glob, json
 import pandas as pd
 from huggingface_hub import HfApi, login
-login(token=userdata.get("HF_TOKEN"))
+try:
+    HF_TOKEN = userdata.get("HF_TOKEN")
+except Exception as e:
+    raise RuntimeError("코랩 왼쪽 🔑(보안 비밀)에 이름 HF_TOKEN 으로 토큰을 저장하고 '노트북 액세스'를 켠 뒤 다시 실행하세요.") from e
+login(token=HF_TOKEN)
 api = HfApi()
 HF_USER = api.whoami()["name"]
 
@@ -101,7 +105,7 @@ size_categories:
 | `text` | BLIP-large 자동 캡션 + 수동 수정, 앞에 트리거 `{STYLE_TRIGGER}` |
 
 ## 구축 과정
-1. Wikimedia Commons 한국 회화 카테고리 9개(퍼블릭 도메인 / CC0 / CC BY(-SA))와 클리블랜드 미술관 Open Access(CC0) 한국 회화를 API 로 수집, 파일별 출처·작가·라이선스를 `sources.csv` 에 기록
+1. Wikimedia Commons 한국 회화 카테고리 8개(퍼블릭 도메인 / CC0 / CC BY(-SA), 노출 장면이 있는 그림은 제외)와 클리블랜드 미술관 Open Access(CC0) 한국 회화를 API 로 수집, 파일별 출처·작가·라이선스를 `sources.csv` 에 기록
 2. EXIF 회전 보정, 짧은 변 384px 미만 제거, perceptual hash 로 중복 제거, 512×512 크롭 (병풍·두루마리 등 긴 그림은 최대 4장으로 분할)
 3. 원본 그림 단위 9:1 train/test 분할 (seed 42, 조각 간 데이터 누수 방지)
 4. [BLIP-large](https://huggingface.co/Salesforce/blip-image-captioning-large) 자동 캡션 → 사람이 검수·수정 (`captions.csv`)
@@ -126,7 +130,10 @@ print("데이터셋:", f"https://huggingface.co/datasets/{DATASET_REPO}")
 
 # %%
 metrics = f"{BASE}/outputs/eval/metrics.csv"
-metrics_md = pd.read_csv(metrics).to_markdown(index=False) if os.path.exists(metrics) else "(04 노트북 실행 후 채워짐)"
+def _md(df):
+    try: return df.to_markdown(index=False)          # tabulate 필요
+    except ImportError: return "```\n" + df.to_string(index=False) + "\n```"
+metrics_md = _md(pd.read_csv(metrics)) if os.path.exists(metrics) else "(04 노트북 실행 후 채워짐)"
 if LORA_DIR:
     api.create_repo(MODEL_REPO, private=PRIVATE, exist_ok=True)
     api.upload_file(path_or_fileobj=f"{LORA_DIR}/pytorch_lora_weights.safetensors",
@@ -156,8 +163,8 @@ instance_prompt: {STYLE_TRIGGER}
 [ControlNet scribble](https://huggingface.co/lllyasviel/control_v11p_sd15_scribble) 과 함께 쓰면 손 스케치를 조선 회화풍 그림으로 바꿀 수 있습니다.
 
 - 학습 데이터: [{DATASET_REPO}](https://huggingface.co/datasets/{DATASET_REPO})
-- 학습 스크립트: [diffusers train_text_to_image_lora.py](https://github.com/huggingface/diffusers/tree/main/examples/text_to_image)
-- 설정: `{LORA_NAME}`, lr 1e-4 cosine, 512px, fp16, 유효 배치 4, Colab T4
+- 학습 스크립트: [diffusers v0.43.0 train_text_to_image_lora.py](https://github.com/huggingface/diffusers/tree/v0.43.0/examples/text_to_image)
+- 설정: `{LORA_NAME}`, lr 1e-4 cosine, 512px, fp16, 유효 배치 4, Colab GPU
 - 코드: {GITHUB_URL}
 
 ## 사용법

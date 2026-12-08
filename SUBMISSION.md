@@ -15,7 +15,7 @@
   - Cleveland Museum of Art Open Access (CC0): https://openaccess-api.clevelandart.org/
 
 ## 학습한 모델
-- HuggingFace Model (LoRA + 모델 카드 + 평가표): https://huggingface.co/<HF아이디>/sd15-lora-r16-s3000-joseon
+- HuggingFace Model (LoRA + 모델 카드 + 평가표): https://huggingface.co/<HF아이디>/sd15-lora-r16-s2000-joseon
 
 ## 사용한 Foundation 모델 / 오픈소스
 - Stable Diffusion 1.5: https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5

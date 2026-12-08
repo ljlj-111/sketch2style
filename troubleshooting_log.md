@@ -14,3 +14,12 @@
 - 증상: 첫 실행 노트북이 Kaggle 자동 검토에서 "sexually suggestive (NSFW)"로 분류되어 계정 정지.
 - 원인 추정: 수집 범주 중 `Category:Hyewon pungsokdo`(신윤복 풍속화)에 목욕·기방 장면 등 노출이 있는 고전 회화가 포함되고, 01 노트북이 샘플 이미지를 출력에 표시함.
 - 해결: 해당 범주를 수집 목록에서 제외, Kaggle에 이의 신청. 교훈: 공개 플랫폼에서는 고전 미술이라도 자동 필터 기준으로 데이터를 선별해야 함.
+
+## Colab Pro 단일 실행 대비 사전 점검 (GPU 없이 작은 모델로 전 과정 실행)
+- 방법: SD1.5·ControlNet·CLIP 과 같은 구조의 아주 작은 모델을 로컬에서 만들고, Drive·HF 업로드를 가짜로 바꾼 뒤 02→04→05→03 노트북을 CPU 에서 처음부터 끝까지 실행.
+- 발견 1: 학습 스크립트를 diffusers main 브랜치에서 받으면 매일 바뀌어 재현이 안 됨 → 릴리스 v0.43.0 (pip 패키지와 예제 스크립트 모두) 으로 고정.
+- 발견 2: `gradio>=4.44,<6` 으로 고정하면 pip 가 huggingface_hub 를 1.x 로 내려 transformers import 가 깨짐 → gradio 버전 고정 제거.
+- 발견 3: torchmetrics CLIPScore 는 허용된 모델 이름만 받고 77 토큰 넘는 캡션 처리가 버전마다 다름 → transformers CLIPModel 로 같은 정의(100·max(cos,0))를 직접 계산.
+- 발견 4: 학습 중 검증 이미지 생성은 실패 지점만 늘리고 시간이 듦 → 끄고 학습 후 전/후 비교 셀에서 생성. 8-bit Adam 도 LoRA 에서는 이득이 거의 없어 제거.
+- 개선: GPU 메모리 20GB 이상(L4/A100)이면 batch 4 + 체크포인팅 끔, T4 면 batch 1 × 누적 4 → 유효 배치 동일, 속도 2~4배. 학습 손실 그래프를 PNG 로 자동 저장.
+- 확인: fp16 학습(GradScaler 경로), 중단 후 재실행 시 checkpoint 에서 이어 학습, 학습 중 끊긴 LoRA 폴더 건너뛰기, 05 의 업로드 파일 목록.

@@ -7,7 +7,7 @@
 # **비교 대상 (같은 테스트 스케치 입력)**
 # | 방법 | 설명 |
 # |---|---|
-# | pix2pix | 우리 데이터(약 200쌍)로 처음부터 학습한 조건부 GAN (U-Net G + PatchGAN D) |
+# | pix2pix | 우리 데이터(약 700쌍)로 처음부터 학습한 조건부 GAN (U-Net G + PatchGAN D) |
 # | SD+ControlNet | 사전학습 foundation 모델, 화풍 학습 없음 (LoRA 0) |
 # | SD+ControlNet+LoRA | 우리 화풍 LoRA 적용 (rank/step 별) |
 #
@@ -21,7 +21,7 @@
 from google.colab import drive
 drive.mount('/content/drive')
 BASE = "/content/drive/MyDrive/sketch2style"
-!pip -q install diffusers transformers accelerate peft controlnet_aux "torchmetrics[image]" torch-fidelity
+!pip -q install "diffusers==0.43.0" "transformers==5.27.0" "accelerate==1.16.0" "peft==0.22.0" "huggingface_hub==2.6.0" controlnet_aux "torchmetrics[image]==1.9.0" "torch-fidelity==0.4.0"   # 검증한 버전 조합
 !pip -q uninstall -y torchao   # 구버전 torchao 가 깔려 있으면 peft 가 LoRA 생성·로딩 중 ImportError 를 냄 (Kaggle 에서 실제 발생)
 
 # %%
@@ -103,7 +103,7 @@ def init_w(m):
     if isinstance(m, nn.BatchNorm2d): nn.init.normal_(m.weight, 1, 0.02); nn.init.zeros_(m.bias)
 
 # %%
-EPOCHS, BS, LAMBDA_L1 = 150, 4, 100
+EPOCHS, BS, LAMBDA_L1 = 100, 4, 100   # T4 약 25분, A100 약 10분
 dl = DataLoader(PairDS("train"), batch_size=BS, shuffle=True, num_workers=0, drop_last=True)
 G, D = UNetG().to(device), PatchD().to(device)
 G.apply(init_w); D.apply(init_w)
@@ -175,7 +175,7 @@ pipe.scheduler = UniPCMultistepScheduler.from_config(pipe.scheduler.config)
 pipe.set_progress_bar_config(disable=True)
 NEG = "lowres, blurry, watermark, text, signature, deformed"
 
-lora_dirs = sorted(glob.glob(f"{OUT}/lora_*"))
+lora_dirs = sorted(os.path.dirname(p) for p in glob.glob(f"{OUT}/lora_*/pytorch_lora_weights.safetensors"))   # 학습이 끝난 것만
 assert lora_dirs, "02 노트북으로 LoRA 를 먼저 학습하세요"
 for d in lora_dirs:
     pipe.load_lora_weights(d, adapter_name=os.path.basename(d))
@@ -214,7 +214,7 @@ del pipe; torch.cuda.empty_cache()
 # %%
 from torchmetrics.image.kid import KernelInceptionDistance
 from torchmetrics.image.fid import FrechetInceptionDistance
-from torchmetrics.multimodal.clip_score import CLIPScore
+from transformers import CLIPModel, CLIPProcessor
 from controlnet_aux import HEDdetector
 from scipy.ndimage import binary_dilation
 
@@ -223,7 +223,19 @@ def to_u8(ims, size=299):
 
 real_all = [Image.open(p) for p in sorted(glob.glob(f"{PROC}/train/*.jpg")) + test_imgs]   # 화풍 분포
 real_u8 = to_u8(real_all)
-clip = CLIPScore(model_name_or_path="openai/clip-vit-base-patch16").to(device)
+CLIP_ID = "openai/clip-vit-base-patch16"
+clip_model = CLIPModel.from_pretrained(CLIP_ID).to(device).eval()
+clip_proc = CLIPProcessor.from_pretrained(CLIP_ID)
+
+@torch.no_grad()
+def clip_score(ims, texts):
+    """CLIPScore (Hessel et al. 2021) = 100 * max(cos(이미지, 텍스트), 0) 의 평균. 77 토큰 넘는 캡션은 잘라서 계산."""
+    inp = clip_proc(text=texts, images=[im.convert("RGB") for im in ims], return_tensors="pt",
+                    padding=True, truncation=True, max_length=77).to(device)
+    out = clip_model(**inp)
+    i = out.image_embeds / out.image_embeds.norm(dim=-1, keepdim=True)
+    t = out.text_embeds / out.text_embeds.norm(dim=-1, keepdim=True)
+    return (100 * (i * t).sum(-1).clamp(min=0)).mean().item()
 hed = HEDdetector.from_pretrained("lllyasviel/Annotators")
 
 def edge_iou(gen, fn):
@@ -241,10 +253,9 @@ for m, ims in results.items():
     kid_m, kid_s = kid.compute()
     fid = FrechetInceptionDistance(feature=2048).to(device)
     fid.update(real_u8.to(device), real=True); fid.update(fake.to(device), real=False)
-    c224 = to_u8(ims, 224).to(device)
     fns = [os.path.basename(p) for p in test_imgs]
-    cs_style = clip(c224, [STYLE_TEXT] * n).item(); clip.reset()
-    cs_content = clip(c224, [content[f] for f in fns]).item(); clip.reset()
+    cs_style = clip_score(ims, [STYLE_TEXT] * n)
+    cs_content = clip_score(ims, [content[f] for f in fns])
     eiou = np.mean([edge_iou(im, f) for im, f in zip(ims, fns)])
     rows.append({"method": m, "KID↓": kid_m.item() * 1000, "KID_std": kid_s.item() * 1000, "FID↓(참고)": fid.compute().item(),
                  "CLIP-style↑": cs_style, "CLIP-content↑": cs_content, "Edge-IoU↑": eiou})
