@@ -848,21 +848,53 @@ from scipy.ndimage import binary_dilation
 def to_u8(ims, size=299):
     return torch.stack([torch.from_numpy(np.array(im.convert("RGB").resize((size, size)))).permute(2, 0, 1) for im in ims])
 
-real_all = [Image.open(p) for p in sorted(glob.glob(f"{PROC}/train/*.jpg")) + test_imgs]   # 화풍 분포
-real_u8 = to_u8(real_all)
+# 런타임이 재시작돼 Part B 결과가 메모리에 없으면, Part B 가 저장한 생성 이미지를 다시 읽음 (Part B 를 다시 돌릴 필요 없음)
+test_imgs = sorted(glob.glob(f"{PROC}/test/*.jpg"))
+meta = {json.loads(l)["file_name"]: json.loads(l)["text"] for l in open(f"{PROC}/test/metadata.jsonl", encoding="utf-8")}
+content = {k: v.replace(f"{STYLE_TRIGGER}, ", "") for k, v in meta.items()}
+lora_dirs = sorted(os.path.dirname(p) for p in glob.glob(f"{OUT}/lora_*/pytorch_lora_weights.safetensors"))
+best = os.path.basename(max(lora_dirs, key=os.path.getmtime))
+if "results" not in globals() or not results:
+    sdir = lambda m: f"{OUT}/eval/samples/{m.replace(' ', '_').replace('+', '_').replace('@', '_s')}"
+    names = ["pix2pix", "SD+CN (no LoRA)"] + [f"SD+CN+{os.path.basename(d)}" for d in lora_dirs] + [f"SD+CN+{best}@{s}" for s in [0.4, 0.7]]
+    results = {m: [Image.open(f"{sdir(m)}/{os.path.basename(p).replace('.jpg', '.png')}").convert("RGB") for p in test_imgs]
+               for m in names if os.path.isdir(sdir(m))}
+    print("저장된 생성 이미지에서 불러옴:", list(results))
+for v in ["pipe", "G", "D", "kid", "fid", "clip_model"]:   # 앞 단계 모델이 GPU 에 남아 있으면 해제
+    globals().pop(v, None)
+import gc; gc.collect(); torch.cuda.empty_cache()
+
+CHUNK = 32                                             # Inception 에 한 번에 넣는 장수 (전부 한 번에 넣으면 T4 메모리 초과)
+def feed(metric, ims_u8, real):
+    for i in range(0, len(ims_u8), CHUNK):
+        metric.update(ims_u8[i:i + CHUNK].to(device), real=real)
+
+real_paths = sorted(glob.glob(f"{PROC}/train/*.jpg")) + test_imgs      # 화풍 분포 = 실제 그림 전체
+real_u8 = to_u8([Image.open(p) for p in real_paths])
+n = len(test_imgs)
+# 실제 그림 특징은 한 번만 계산하고, 방법마다 생성 이미지 쪽만 초기화 (reset_real_features=False)
+kid = KernelInceptionDistance(subset_size=min(n, 50), reset_real_features=False).to(device)
+fid = FrechetInceptionDistance(feature=2048, reset_real_features=False).to(device)
+feed(kid, real_u8, True); feed(fid, real_u8, True)
+del real_u8; torch.cuda.empty_cache()
+
 CLIP_ID = "openai/clip-vit-base-patch16"
 clip_model = CLIPModel.from_pretrained(CLIP_ID).to(device).eval()
 clip_proc = CLIPProcessor.from_pretrained(CLIP_ID)
 
 @torch.no_grad()
-def clip_score(ims, texts):
+def clip_score(ims, texts, bs=16):
     """CLIPScore (Hessel et al. 2021) = 100 * max(cos(이미지, 텍스트), 0) 의 평균. 77 토큰 넘는 캡션은 잘라서 계산."""
-    inp = clip_proc(text=texts, images=[im.convert("RGB") for im in ims], return_tensors="pt",
-                    padding=True, truncation=True, max_length=77).to(device)
-    out = clip_model(**inp)
-    i = out.image_embeds / out.image_embeds.norm(dim=-1, keepdim=True)
-    t = out.text_embeds / out.text_embeds.norm(dim=-1, keepdim=True)
-    return (100 * (i * t).sum(-1).clamp(min=0)).mean().item()
+    out = []
+    for i in range(0, len(ims), bs):
+        inp = clip_proc(text=texts[i:i + bs], images=[im.convert("RGB") for im in ims[i:i + bs]], return_tensors="pt",
+                        padding=True, truncation=True, max_length=77).to(device)
+        o = clip_model(**inp)
+        a = o.image_embeds / o.image_embeds.norm(dim=-1, keepdim=True)
+        b = o.text_embeds / o.text_embeds.norm(dim=-1, keepdim=True)
+        out.append((100 * (a * b).sum(-1).clamp(min=0)).cpu())
+    return torch.cat(out).mean().item()
+
 hed = HEDdetector.from_pretrained("lllyasviel/Annotators")
 
 def edge_iou(gen, fn):
@@ -872,19 +904,17 @@ def edge_iou(gen, fn):
     return (a & b).sum() / max((a | b).sum(), 1)
 
 rows = []
+fns = [os.path.basename(p) for p in test_imgs]
 for m, ims in results.items():
+    kid.reset(); fid.reset()                           # 생성 이미지 쪽만 비워짐 (실제 그림 특징은 유지)
     fake = to_u8(ims)
-    n = len(ims)
-    kid = KernelInceptionDistance(subset_size=min(n, 50)).to(device)
-    kid.update(real_u8.to(device), real=True); kid.update(fake.to(device), real=False)
+    feed(kid, fake, False); feed(fid, fake, False)
     kid_m, kid_s = kid.compute()
-    fid = FrechetInceptionDistance(feature=2048).to(device)
-    fid.update(real_u8.to(device), real=True); fid.update(fake.to(device), real=False)
-    fns = [os.path.basename(p) for p in test_imgs]
-    cs_style = clip_score(ims, [STYLE_TEXT] * n)
+    fid_v = fid.compute().item()
+    cs_style = clip_score(ims, [STYLE_TEXT] * len(ims))
     cs_content = clip_score(ims, [content[f] for f in fns])
     eiou = np.mean([edge_iou(im, f) for im, f in zip(ims, fns)])
-    rows.append({"method": m, "KID↓": kid_m.item() * 1000, "KID_std": kid_s.item() * 1000, "FID↓(참고)": fid.compute().item(),
+    rows.append({"method": m, "KID↓": kid_m.item() * 1000, "KID_std": kid_s.item() * 1000, "FID↓(참고)": fid_v,
                  "CLIP-style↑": cs_style, "CLIP-content↑": cs_content, "Edge-IoU↑": eiou})
     print(rows[-1])
 
