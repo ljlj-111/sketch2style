@@ -29,3 +29,9 @@
 - 원인: 실제 그림 약 800장(299×299)을 Inception 에 한 번에 넣었고, 방법(5개)마다 실제 그림 특징을 KID·FID 각각 새로 계산함. 앞 단계 모델이 남긴 GPU 메모리도 겹침.
 - 해결: 32장씩 나눠 넣기, 실제 그림 특징은 한 번만 계산하고 방법마다 생성 이미지 쪽만 초기화(`reset_real_features=False`), CLIP 점수도 16장씩 계산. 런타임이 재시작돼도 Part B 가 저장한 생성 이미지를 다시 읽어 Part C 부터 이어서 실행 가능.
 - 배운 점: 작은 모델로 한 사전 점검은 메모리 문제를 잡지 못함 → 실제 데이터 크기에서 배치 처리가 필요한 곳을 따로 확인해야 함.
+
+## 05 데이터셋 업로드 중 ImportError (get_parquet_column_options)
+- 증상: `ds.push_to_hub(...)` 에서 `cannot import name 'get_parquet_column_options' from 'datasets.arrow_writer'`.
+- 원인: 코랩에 미리 깔린 옛 datasets 가 이미 메모리에 올라온 상태에서 `pip install datasets==5.2.0` 으로 파일만 바뀜 → 메모리의 옛 모듈과 디스크의 새 모듈이 섞임 (5.2.0 자체에는 해당 함수가 있음을 확인).
+- 해결: 세션 재시작 후 처음부터 다시 실행. 이후 05 첫 셀에 "설치된 버전과 메모리의 버전이 다르면 세션 자동 재시작" 검사를 추가.
+- 배운 점: pip 로 이미 import 된 패키지 버전을 바꾸면 반드시 런타임을 재시작해야 함.

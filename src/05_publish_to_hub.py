@@ -12,6 +12,13 @@ from google.colab import drive, userdata
 drive.mount('/content/drive')
 BASE = "/content/drive/MyDrive/sketch2style"
 !pip -q install "datasets==5.2.0" "huggingface_hub==2.6.0"   # 02 와 같은 검증된 버전 조합
+import sys, os, importlib.metadata as _md
+_stale = [m for m in ("datasets", "huggingface_hub")
+          if m in sys.modules and getattr(sys.modules[m], "__version__", None) != _md.version(m)]
+if _stale:
+    # 옛 버전이 이미 메모리에 올라와 있으면 새 버전 파일과 섞여 ImportError 가 납니다 → 세션 자동 재시작
+    print("메모리에 옛 버전이 남아 있어 세션을 재시작합니다:", _stale, "→ 재시작 후 이 셀부터 다시 실행하세요.")
+    os.kill(os.getpid(), 9)
 
 # %%
 import os, glob, json
