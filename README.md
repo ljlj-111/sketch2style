@@ -43,7 +43,7 @@ MyDrive/sketch2style/
   data/captions.csv    ← 자동 캡션 (수정 가능)
   data/processed/{train,test}/   이미지 + metadata.jsonl
   data/sketch/{train,test}/      스케치
-  outputs/lora_r16_s2000/        LoRA 가중치 (pytorch_lora_weights.safetensors)
+  outputs/lora_r16_s1600/        LoRA 가중치 (pytorch_lora_weights.safetensors)
   outputs/pix2pix/  outputs/eval/metrics.csv  outputs/figures/*.png
 ```
 
@@ -63,8 +63,8 @@ MyDrive/sketch2style/
 |---|---|
 | HuggingFace card 또는 GitHub repo 이용 + 링크 | 사용 모델 카드(SD1.5, ControlNet, BLIP) + diffusers GitHub 예제 스크립트 사용, 위 표에 링크 |
 | 소스코드 압축파일 | 이 폴더 전체 (`sketch2style.zip`), 같은 내용을 GitHub 저장소에도 올림 |
-| 데이터셋 경로 (발표자료에 포함) | 05 노트북이 만드는 `https://huggingface.co/datasets/<HF아이디>/sketch2style-joseon` |
-| 학습 결과물 | 05 노트북이 만드는 `https://huggingface.co/<HF아이디>/sd15-lora-...-joseon` (모델 카드에 평가표 포함) |
+| 데이터셋 경로 (발표자료에 포함) | 05 노트북이 만드는 `https://huggingface.co/datasets/leeju122/sketch2style-joseon` |
+| 학습 결과물 | 05 노트북이 만드는 `https://huggingface.co/leeju122/sd15-lora-r16-s1600-joseon` (모델 카드에 평가표 포함) |
 
 `SUBMISSION.md` 에 발표자료 "링크" 슬라이드용 문구가 있으니 아이디만 바꿔서 쓰세요.
 
